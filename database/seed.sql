@@ -1,0 +1,2 @@
+-- Phase 1: Database Seed Placeholder
+-- Initial data will be inserted here
