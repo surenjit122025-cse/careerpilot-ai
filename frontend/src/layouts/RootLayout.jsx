@@ -19,12 +19,13 @@ export default function RootLayout() {
   const studentNav = [
     { label: 'Overview', to: '/' },
     { label: 'Dashboard', to: '/dashboard' },
-    { label: 'Resume', to: '/resume' },
+    { label: 'Onboarding', to: '/onboarding' },
+    { label: 'Profile', to: '/profile' },
     { label: 'Careers', to: '/careers' },
     { label: 'Skills', to: '/skills' },
+    { label: 'Resume', to: '/resume' },
     { label: 'Roadmap', to: '/roadmap' },
     { label: 'Jobs', to: '/jobs' },
-    { label: 'Mock Interview', to: '/interviews' },
   ];
 
   const recruiterNav = [
@@ -60,18 +61,18 @@ export default function RootLayout() {
       <div className="bg-gradient-to-r from-indigo-900/60 via-purple-900/50 to-slate-900/60 border-b border-indigo-500/20 px-4 py-2 text-xs flex items-center justify-between">
         <div className="flex items-center space-x-2">
           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            Phase 3 Active
+            Phase 4 Active
           </span>
           <span className="text-slate-300">
-            Authentication & Role-Based Access Control (RBAC) Implemented
+            Student Profile & Multi-Step Onboarding Engine Implemented
           </span>
         </div>
         <div className="hidden sm:flex items-center space-x-4 text-slate-400 text-[11px]">
           <span>Role: <strong className="text-indigo-400">{user ? userRole : 'GUEST'}</strong></span>
           <span>•</span>
-          <span>JWT + Refresh Tokens</span>
+          <span>5-Step Onboarding</span>
           <span>•</span>
-          <span>BCrypt Encryption</span>
+          <span>Normalized Skills Taxonomy</span>
         </div>
       </div>
 
@@ -116,7 +117,10 @@ export default function RootLayout() {
           <div className="flex items-center space-x-3">
             {user ? (
               <div className="flex items-center space-x-3">
-                <div className="flex items-center space-x-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
+                <Link
+                  to={userRole === 'STUDENT' ? '/profile' : '/dashboard'}
+                  className="flex items-center space-x-2 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-xl px-3 py-1.5 text-xs transition"
+                >
                   {userRole === 'RECRUITER' ? (
                     <Building className="w-3.5 h-3.5 text-purple-400" />
                   ) : userRole === 'ADMIN' ? (
@@ -130,7 +134,7 @@ export default function RootLayout() {
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase font-mono font-bold">
                     {userRole}
                   </span>
-                </div>
+                </Link>
                 <button
                   onClick={handleLogout}
                   title="Sign out"

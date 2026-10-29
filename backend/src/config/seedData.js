@@ -65,6 +65,19 @@ export const SEED_SKILLS = [
   { id: 'a0000009-0000-0000-0000-000000000001', name: 'Data Structures & Algorithms', category: 'Computer Science', description: 'Arrays, Trees, Graphs, Sorting, Dynamic Programming' },
   { id: 'a0000009-0000-0000-0000-000000000002', name: 'Git & Version Control', category: 'Software Engineering', description: 'Branching strategies, code reviews, rebasing, and merge resolutions' },
   { id: 'a0000009-0000-0000-0000-000000000003', name: 'System Design & Architecture', category: 'Software Engineering', description: 'Scalability, microservices, load balancing, caching, and sharding' },
+
+  // Tools & Developer Utilities
+  { id: 'a0000010-0000-0000-0000-000000000001', name: 'Postman & API Testing', category: 'Tools', description: 'API endpoint design, mocking, automated test suites, and documentation' },
+  { id: 'a0000010-0000-0000-0000-000000000002', name: 'VS Code & IDE Tooling', category: 'Tools', description: 'Extensions, debugging profiles, remote containers, and linters' },
+  { id: 'a0000010-0000-0000-0000-000000000003', name: 'JIRA & Agile Workflows', category: 'Tools', description: 'Sprint planning, ticket tracking, Scrum/Kanban methodologies' },
+  { id: 'a0000010-0000-0000-0000-000000000004', name: 'Linux Terminal & Shell', category: 'Tools', description: 'Command-line utilities, SSH, cron jobs, process inspection' },
+
+  // Soft Skills
+  { id: 'a0000011-0000-0000-0000-000000000001', name: 'Problem Solving', category: 'Soft Skills', description: 'Analytical reasoning, root-cause isolation, and solution synthesis' },
+  { id: 'a0000011-0000-0000-0000-000000000002', name: 'Effective Communication', category: 'Soft Skills', description: 'Technical documentation, executive presentations, and concise active listening' },
+  { id: 'a0000011-0000-0000-0000-000000000003', name: 'Team Collaboration', category: 'Soft Skills', description: 'Cross-functional teamwork, constructive code reviews, and pair programming' },
+  { id: 'a0000011-0000-0000-0000-000000000004', name: 'Critical Thinking', category: 'Soft Skills', description: 'Evaluating trade-offs, questioning assumptions, and stress-testing hypotheses' },
+  { id: 'a0000011-0000-0000-0000-000000000005', name: 'Time Management', category: 'Soft Skills', description: 'Prioritization frameworks, deadline discipline, and focus execution' },
 ];
 
 export const SEED_CAREER_ROLES = [

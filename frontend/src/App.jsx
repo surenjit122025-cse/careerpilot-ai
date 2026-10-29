@@ -8,6 +8,9 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import ProtectedRoute from './components/ProtectedRoute';
 import PlaceholderPage from './pages/PlaceholderPage';
+import Onboarding from './pages/Onboarding';
+import ProfilePage from './pages/ProfilePage';
+import Dashboard from './pages/student/Dashboard';
 
 export default function App() {
   return (
@@ -50,11 +53,7 @@ export default function App() {
               path="onboarding"
               element={
                 <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="Student Onboarding Wizard"
-                    phase="Phase 4 (Profile Onboarding)"
-                    description="Select target career role, baseline skills, and academic qualifications."
-                  />
+                  <Onboarding />
                 </ProtectedRoute>
               }
             />
@@ -62,11 +61,15 @@ export default function App() {
               path="dashboard"
               element={
                 <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="Career Readiness Dashboard"
-                    phase="Phase 4 (Student Dashboard)"
-                    description="Personalized career readiness index, skill match progress, and immediate next steps."
-                  />
+                  <Dashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="profile"
+              element={
+                <ProtectedRoute allowedRoles={['STUDENT', 'RECRUITER', 'ADMIN']}>
+                  <ProfilePage />
                 </ProtectedRoute>
               }
             />
@@ -76,7 +79,7 @@ export default function App() {
                 <ProtectedRoute allowedRoles={['STUDENT']}>
                   <PlaceholderPage
                     title="AI Resume Analyzer"
-                    phase="Phase 4 (Resume Engine)"
+                    phase="Phase 5 (Resume Engine)"
                     description="Upload your resume to extract technical keywords and calculate ATS match scores."
                   />
                 </ProtectedRoute>
@@ -162,18 +165,6 @@ export default function App() {
                     title="Career Analytics"
                     phase="Phase 5 (Analytics)"
                     description="Growth trajectory, assessment trends, and skill verification tracking."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="profile"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT', 'RECRUITER', 'ADMIN']}>
-                  <PlaceholderPage
-                    title="User Profile Settings"
-                    phase="Phase 3 (User Profile)"
-                    description="Manage account details, email notifications, and portfolio credentials."
                   />
                 </ProtectedRoute>
               }

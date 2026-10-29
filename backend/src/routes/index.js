@@ -3,6 +3,7 @@ import healthRoutes from './health.routes.js';
 import skillRoutes from './skill.routes.js';
 import careerRoutes from './career.routes.js';
 import authRoutes from './auth.routes.js';
+import profileRoutes from './profile.routes.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { sendSuccess } from '../utils/response.js';
 
@@ -10,6 +11,7 @@ const router = Router();
 
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
+router.use('/profile', profileRoutes);
 router.use('/skills', skillRoutes);
 router.use('/careers', careerRoutes);
 

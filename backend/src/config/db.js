@@ -40,6 +40,7 @@ const inMemoryUsers = [
   },
 ];
 const inMemoryStudentProfiles = [];
+const inMemoryStudentSkills = [];
 const inMemoryRecruiterProfiles = [];
 const inMemoryCompanies = [];
 const inMemoryPasswordResets = [];
@@ -89,7 +90,7 @@ export async function query(text, params = []) {
 }
 
 /**
- * Memory fallback query executor matching SQL semantics for Phase 2 & 3
+ * Memory fallback query executor matching SQL semantics for Phase 2, 3 & 4
  */
 function executeFallbackQuery(text, params) {
   const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -162,6 +163,20 @@ function executeFallbackQuery(text, params) {
       user_id: params[0],
       full_name: params[1],
       education_level: params[2] || null,
+      location: null,
+      college: null,
+      degree: null,
+      branch: null,
+      graduation_year: null,
+      current_year: null,
+      experience_level: null,
+      interested_domains: [],
+      preferred_roles: [],
+      preferred_locations: [],
+      work_preference: 'Flexible',
+      onboarding_completed: false,
+      career_readiness_score: 0.00,
+      target_career_id: null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -184,19 +199,101 @@ function executeFallbackQuery(text, params) {
     return { rows: [{ ...newProfile }] };
   }
 
-  // 7. SELECT ... FROM student_profiles WHERE user_id = $1
-  if (normalized.includes('from student_profiles') && normalized.includes('user_id = $1')) {
-    const profile = inMemoryStudentProfiles.find(p => p.user_id === params[0]);
-    return { rows: profile ? [{ ...profile }] : [] };
+  // 7. SELECT ... FROM student_profiles sp JOIN users u ... WHERE sp.user_id = $1
+  if (normalized.includes('from student_profiles') && normalized.includes('where') && normalized.includes('user_id = $1')) {
+    const userId = params[0];
+    let profile = inMemoryStudentProfiles.find(p => p.user_id === userId);
+    if (!profile) {
+      // Check if user exists as student, create default profile if missing
+      const user = inMemoryUsers.find(u => u.id === userId && u.role === 'STUDENT');
+      if (user) {
+        profile = {
+          id: crypto.randomUUID(),
+          user_id: user.id,
+          full_name: 'Student Candidate',
+          education_level: null,
+          location: null,
+          college: null,
+          degree: null,
+          branch: null,
+          graduation_year: null,
+          current_year: null,
+          experience_level: null,
+          interested_domains: [],
+          preferred_roles: [],
+          preferred_locations: [],
+          work_preference: 'Flexible',
+          onboarding_completed: false,
+          career_readiness_score: 0.00,
+          target_career_id: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        inMemoryStudentProfiles.push(profile);
+      }
+    }
+    if (!profile) return { rows: [] };
+
+    const user = inMemoryUsers.find(u => u.id === profile.user_id);
+    return {
+      rows: [
+        {
+          ...profile,
+          email: user?.email || '',
+          role: user?.role || 'STUDENT',
+        },
+      ],
+    };
   }
 
-  // 8. SELECT ... FROM recruiter_profiles WHERE user_id = $1
+  // 8. UPDATE student_profiles SET ... WHERE user_id = $N
+  if (normalized.startsWith('update student_profiles set')) {
+    const userId = params[params.length - 1];
+    let profile = inMemoryStudentProfiles.find(p => p.user_id === userId);
+    if (!profile) {
+      return { rows: [], rowCount: 0 };
+    }
+
+    // Parse set clauses
+    const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
+    const clauses = setPart.split(',').map(c => c.trim());
+
+    clauses.forEach((clause) => {
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      if (match) {
+        const col = match[1];
+        const pIndex = parseInt(match[2], 10) - 1;
+        let val = params[pIndex];
+        if (['interested_domains', 'preferred_roles', 'preferred_locations'].includes(col)) {
+          if (typeof val === 'string') {
+            try { val = JSON.parse(val); } catch { val = []; }
+          }
+        }
+        profile[col] = val;
+      }
+    });
+
+    profile.updated_at = new Date().toISOString();
+    const user = inMemoryUsers.find(u => u.id === profile.user_id);
+    return {
+      rows: [
+        {
+          ...profile,
+          email: user?.email || '',
+          role: user?.role || 'STUDENT',
+        },
+      ],
+      rowCount: 1,
+    };
+  }
+
+  // 9. SELECT ... FROM recruiter_profiles WHERE user_id = $1
   if (normalized.includes('from recruiter_profiles') && normalized.includes('user_id = $1')) {
     const profile = inMemoryRecruiterProfiles.find(p => p.user_id === params[0]);
     return { rows: profile ? [{ ...profile }] : [] };
   }
 
-  // 9. INSERT INTO password_resets (email, token, expires_at)
+  // 10. INSERT INTO password_resets (email, token, expires_at)
   if (normalized.startsWith('insert into password_resets')) {
     const reset = {
       id: crypto.randomUUID(),
@@ -209,14 +306,14 @@ function executeFallbackQuery(text, params) {
     return { rows: [reset] };
   }
 
-  // 10. SELECT ... FROM password_resets WHERE token = $1
+  // 11. SELECT ... FROM password_resets WHERE token = $1
   if (normalized.includes('from password_resets') && normalized.includes('token = $1')) {
     const token = params[0];
     const reset = inMemoryPasswordResets.find(r => r.token === token);
     return { rows: reset ? [{ ...reset }] : [] };
   }
 
-  // 11. DELETE FROM password_resets WHERE token = $1 OR email = $1
+  // 12. DELETE FROM password_resets WHERE token = $1 OR email = $1
   if (normalized.startsWith('delete from password_resets')) {
     const identifier = params[0];
     const initialLen = inMemoryPasswordResets.length;
@@ -228,9 +325,97 @@ function executeFallbackQuery(text, params) {
     return { rowCount: initialLen - inMemoryPasswordResets.length };
   }
 
-  // --- SKILLS & CAREERS (Phase 2) ---
+  // --- STUDENT SKILLS (Phase 4) ---
 
-  // 12. Skills count
+  // 13. SELECT ... FROM student_skills ss JOIN skills s ON ss.skill_id = s.id WHERE ss.student_profile_id = $1
+  if (normalized.includes('from student_skills') && normalized.includes('join skills') && normalized.includes('student_profile_id = $1')) {
+    const profileId = params[0];
+    const list = inMemoryStudentSkills.filter(ss => ss.student_profile_id === profileId);
+    const rows = list.map(ss => {
+      const skill = SEED_SKILLS.find(s => s.id === ss.skill_id) || {};
+      return {
+        id: ss.id,
+        skillId: ss.skill_id,
+        name: skill.name || 'Unknown',
+        category: skill.category || 'General',
+        proficiencyLevel: ss.proficiency_level,
+        verified: ss.verified || false,
+        createdAt: ss.created_at,
+      };
+    });
+    return { rows };
+  }
+
+  // 14. SELECT id FROM student_skills WHERE student_profile_id = $1 AND skill_id = $2
+  if (normalized.startsWith('select id from student_skills') && normalized.includes('student_profile_id = $1 and skill_id = $2')) {
+    const found = inMemoryStudentSkills.find(
+      ss => ss.student_profile_id === params[0] && ss.skill_id === params[1]
+    );
+    return { rows: found ? [{ id: found.id }] : [] };
+  }
+
+  // 15. INSERT INTO student_skills
+  if (normalized.startsWith('insert into student_skills')) {
+    const profileId = params[0];
+    const skillId = params[1];
+    const proficiencyLevel = params[2];
+
+    // Check duplicate
+    if (inMemoryStudentSkills.some(ss => ss.student_profile_id === profileId && ss.skill_id === skillId)) {
+      const err = new Error('duplicate key value violates unique constraint "unique_student_skill"');
+      err.code = '23505';
+      throw err;
+    }
+
+    const newSkill = {
+      id: crypto.randomUUID(),
+      student_profile_id: profileId,
+      skill_id: skillId,
+      proficiency_level: proficiencyLevel,
+      verified: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryStudentSkills.push(newSkill);
+    return { rows: [{ ...newSkill }] };
+  }
+
+  // 16. UPDATE student_skills SET proficiency_level = $1 ... WHERE id = $2 AND student_profile_id = $3
+  if (normalized.startsWith('update student_skills set proficiency_level = $1')) {
+    const proficiency = params[0];
+    const id = params[1];
+    const profileId = params[2];
+    const item = inMemoryStudentSkills.find(ss => ss.id === id && ss.student_profile_id === profileId);
+    if (item) {
+      item.proficiency_level = proficiency;
+      item.updated_at = new Date().toISOString();
+      return { rows: [{ ...item }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 17. DELETE FROM student_skills WHERE id = $1 AND student_profile_id = $2
+  if (normalized.startsWith('delete from student_skills')) {
+    const id = params[0];
+    const profileId = params[1];
+    const idx = inMemoryStudentSkills.findIndex(ss => ss.id === id && ss.student_profile_id === profileId);
+    if (idx !== -1) {
+      const removed = inMemoryStudentSkills.splice(idx, 1)[0];
+      return { rows: [{ id: removed.id, skill_id: removed.skill_id }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 18. SELECT ... FROM skills WHERE id = $1
+  if (normalized.includes('from skills') && normalized.includes('where id = $1')) {
+    const skillId = params[0];
+    const skill = SEED_SKILLS.find(s => s.id === skillId);
+    return { rows: skill ? [{ ...skill }] : [] };
+  }
+
+  // --- SKILLS & CAREERS TAXONOMY (Phase 2) ---
+
+  // 19. Skills count
   if (normalized.includes('count(*)') && normalized.includes('from skills')) {
     let filtered = [...SEED_SKILLS];
     if (params.length > 0 && typeof params[0] === 'string' && params[0].startsWith('%')) {
@@ -240,20 +425,20 @@ function executeFallbackQuery(text, params) {
     return { rows: [{ count: filtered.length }] };
   }
 
-  // 13. Skills list
-  if (normalized.includes('from skills') && !normalized.includes('career_role_skills')) {
+  // 20. Skills list
+  if (normalized.includes('from skills') && !normalized.includes('career_role_skills') && !normalized.includes('student_skills')) {
     let filtered = [...SEED_SKILLS];
     if (params.length > 2 && typeof params[0] === 'string' && params[0].startsWith('%')) {
       const term = params[0].replace(/%/g, '').toLowerCase();
       filtered = filtered.filter(s => s.name.toLowerCase().includes(term) || s.category.toLowerCase().includes(term));
     }
     filtered.sort((a, b) => a.name.localeCompare(b.name));
-    const limit = params[params.length - 2] || 20;
+    const limit = params[params.length - 2] || 100;
     const offset = params[params.length - 1] || 0;
     return { rows: filtered.slice(offset, offset + limit) };
   }
 
-  // 14. Career roles count
+  // 21. Career roles count
   if (normalized.includes('count(*)') && normalized.includes('from career_roles')) {
     let filtered = [...SEED_CAREER_ROLES];
     if (params.length > 0 && typeof params[0] === 'string' && params[0].startsWith('%')) {
@@ -263,23 +448,23 @@ function executeFallbackQuery(text, params) {
     return { rows: [{ count: filtered.length }] };
   }
 
-  // 15. Career roles list
+  // 22. Career roles list
   if (normalized.includes('from career_roles') && !normalized.includes('where')) {
     let filtered = [...SEED_CAREER_ROLES];
     filtered.sort((a, b) => a.title.localeCompare(b.title));
-    const limit = params[params.length - 2] || 10;
+    const limit = params[params.length - 2] || 20;
     const offset = params[params.length - 1] || 0;
     return { rows: filtered.slice(offset, offset + limit) };
   }
 
-  // 16. Single career role
+  // 23. Single career role
   if (normalized.includes('from career_roles') && normalized.includes('where')) {
     const identifier = params[0];
     const role = SEED_CAREER_ROLES.find(r => r.id === identifier || r.slug === identifier);
     return { rows: role ? [role] : [] };
   }
 
-  // 17. Career role skills junction
+  // 24. Career role skills junction
   if (normalized.includes('career_role_skills') && normalized.includes('skills')) {
     const roleId = params[0];
     const role = SEED_CAREER_ROLES.find(r => r.id === roleId || r.slug === roleId);

@@ -151,6 +151,14 @@ CREATE TABLE IF NOT EXISTS student_profiles (
     degree VARCHAR(100),
     branch VARCHAR(100),
     graduation_year INT,
+    location VARCHAR(255),
+    current_year VARCHAR(50),
+    experience_level VARCHAR(50),
+    interested_domains JSONB NOT NULL DEFAULT '[]'::jsonb,
+    preferred_roles JSONB NOT NULL DEFAULT '[]'::jsonb,
+    preferred_locations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    work_preference VARCHAR(50) DEFAULT 'Flexible',
+    onboarding_completed BOOLEAN NOT NULL DEFAULT false,
     target_career_id UUID REFERENCES career_roles(id) ON DELETE SET NULL,
     career_readiness_score DECIMAL(5,2) NOT NULL DEFAULT 0.00 CHECK (career_readiness_score >= 0.00 AND career_readiness_score <= 100.00),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -159,6 +167,7 @@ CREATE TABLE IF NOT EXISTS student_profiles (
 
 CREATE INDEX IF NOT EXISTS idx_student_profiles_user_id ON student_profiles(user_id);
 CREATE INDEX IF NOT EXISTS idx_student_profiles_target_career ON student_profiles(target_career_id);
+CREATE INDEX IF NOT EXISTS idx_student_profiles_onboarding ON student_profiles(onboarding_completed);
 
 CREATE TRIGGER update_student_profiles_timestamp
 BEFORE UPDATE ON student_profiles
@@ -166,7 +175,30 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 10. Recruiter Profiles Table
+-- -----------------------------------------------------------------------------
+-- 10. Student Skills Table (Normalized Many-to-Many Relationship)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS student_skills (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    student_profile_id UUID NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+    skill_id UUID NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    proficiency_level VARCHAR(50) NOT NULL CHECK (proficiency_level IN ('Beginner', 'Intermediate', 'Advanced', 'Expert')),
+    verified BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT unique_student_skill UNIQUE (student_profile_id, skill_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_student_skills_profile_id ON student_skills(student_profile_id);
+CREATE INDEX IF NOT EXISTS idx_student_skills_skill_id ON student_skills(skill_id);
+
+CREATE TRIGGER update_student_skills_timestamp
+BEFORE UPDATE ON student_skills
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 11. Recruiter Profiles Table
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS recruiter_profiles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

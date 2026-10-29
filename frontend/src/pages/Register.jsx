@@ -44,7 +44,7 @@ export default function Register() {
     setIsSubmitting(true);
     try {
       await register(formData);
-      navigate(formData.role === 'RECRUITER' ? '/recruiter/dashboard' : '/dashboard');
+      navigate(formData.role === 'RECRUITER' ? '/recruiter/dashboard' : '/onboarding');
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Registration failed');
     } finally {
