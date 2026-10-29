@@ -4,6 +4,7 @@ import skillRoutes from './skill.routes.js';
 import careerRoutes from './career.routes.js';
 import authRoutes from './auth.routes.js';
 import profileRoutes from './profile.routes.js';
+import resumeRoutes from './resume.routes.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { sendSuccess } from '../utils/response.js';
 
@@ -14,6 +15,7 @@ router.use('/auth', authRoutes);
 router.use('/profile', profileRoutes);
 router.use('/skills', skillRoutes);
 router.use('/careers', careerRoutes);
+router.use('/resume', resumeRoutes);
 
 // Test endpoints to verify RBAC and Protected routes
 router.get('/protected-test', authenticate, (req, res) => {

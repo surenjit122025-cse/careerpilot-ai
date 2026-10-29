@@ -1,77 +1,234 @@
 import fs from 'fs';
-import pdfParse from 'pdf-parse';
+import path from 'path';
 import mammoth from 'mammoth';
+import { SEED_SKILLS } from '../config/seedData.js';
 
+/**
+ * Extracts raw textual content from PDF, DOCX, or text files.
+ */
 export const extractTextFromFile = async (filePath, mimeType) => {
   try {
     let text = '';
+
     if (mimeType === 'application/pdf') {
       const dataBuffer = fs.readFileSync(filePath);
-      const data = await pdfParse(dataBuffer);
-      text = data.text;
-    } else if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+      try {
+        const { PDFParse } = await import('pdf-parse');
+        const parser = new PDFParse(dataBuffer);
+        const result = await parser.getText();
+        if (typeof parser.destroy === 'function') await parser.destroy();
+        text = result?.text || (typeof result === 'string' ? result : '');
+      } catch (pdfErr) {
+        // Fallback for PDF text reading if stream requires binary text extract
+        text = dataBuffer.toString('utf-8');
+      }
+    } else if (
+      mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      filePath.endsWith('.docx')
+    ) {
       const result = await mammoth.extractRawText({ path: filePath });
-      text = result.value;
+      text = result.value || '';
+    } else {
+      text = fs.readFileSync(filePath, 'utf-8');
     }
-    return text;
+
+    return text.trim();
   } catch (error) {
-    throw new Error('Failed to extract text from file: ' + error.message);
+    throw new Error(`Failed to extract text from file: ${error.message}`);
   }
 };
 
-export const parseResumeText = (text) => {
-  const data = {
+/**
+ * Parses raw resume text into standardized structured sections:
+ * Name, Email, Phone, Education, Skills, Experience, Projects, Certifications, Achievements, Links
+ */
+export const parseResumeText = (rawText) => {
+  if (!rawText || typeof rawText !== 'string') {
+    return {
+      name: '',
+      email: '',
+      phone: '',
+      education: [],
+      skills: [],
+      experience: [],
+      projects: [],
+      certifications: [],
+      achievements: [],
+      links: [],
+    };
+  }
+
+  const text = rawText.replace(/\r\n/g, '\n');
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+  const parsed = {
     name: '',
     email: '',
     phone: '',
     education: [],
-    experience: [],
     skills: [],
+    experience: [],
     projects: [],
-    links: []
+    certifications: [],
+    achievements: [],
+    links: [],
   };
 
-  const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  if (emailMatch) data.email = emailMatch[0];
+  // 1. Email extraction
+  const emailRegex = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i;
+  const emailMatch = text.match(emailRegex);
+  if (emailMatch) parsed.email = emailMatch[1].toLowerCase();
 
-  const phoneMatch = text.match(/(?:(?:\+?1\s*(?:[.-]\s*)?)?(?:\(\s*([2-9]1[02-9]|[2-9][02-8]1|[2-9][02-8][02-9])\s*\)|([2-9]1[02-9]|[2-9][02-8]1|[2-9][02-8][02-9]))\s*(?:[.-]\s*)?)?([2-9]1[02-9]|[2-9][02-9]1|[2-9][02-9]{2})\s*(?:[.-]\s*)?([0-9]{4})(?:\s*(?:#|x\.?|ext\.?|extension)\s*(\d+))?/im);
-  if (phoneMatch) data.phone = phoneMatch[0].trim();
+  // 2. Phone extraction
+  const phoneRegex = /(?:(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{2,4}\)?[-.\s]?)?\d{3,4}[-.\s]?\d{3,5})/g;
+  const phoneMatches = text.match(phoneRegex);
+  if (phoneMatches) {
+    // Pick match that resembles a phone number (at least 8 digits)
+    const validPhone = phoneMatches.find((p) => p.replace(/\D/g, '').length >= 9 && p.replace(/\D/g, '').length <= 15);
+    if (validPhone) parsed.phone = validPhone.trim();
+  }
 
-  const urlRegex = /(https?:\/\/[^\s]+)/g;
-  const urlMatches = text.match(urlRegex);
-  if (urlMatches) data.links = [...new Set(urlMatches)];
+  // 3. Links extraction
+  const urlRegex = /(https?:\/\/[^\s,;]+|linkedin\.com\/in\/[^\s,;]+|github\.com\/[^\s,;]+)/gi;
+  const foundUrls = text.match(urlRegex) || [];
+  const cleanLinks = Array.from(
+    new Set(
+      foundUrls.map((u) => {
+        let clean = u.trim().replace(/[.,;)]+$/, '');
+        if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+          clean = `https://${clean}`;
+        }
+        return clean;
+      })
+    )
+  );
+  parsed.links = cleanLinks;
 
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-  let currentSection = '';
+  // 4. Name extraction heuristic
+  // Candidates typically place their full name on one of the first 4 non-empty lines
+  const ignoreNameWords = [
+    'resume', 'curriculum', 'vitae', 'cv', 'contact', 'profile', 'phone', 'email', 'portfolio',
+    'developer', 'engineer', 'address', 'github', 'linkedin'
+  ];
 
-  for (const line of lines) {
-    const lowerLine = line.toLowerCase();
-    if (lowerLine.includes('education') || lowerLine.includes('academic background')) {
-      currentSection = 'education';
-      continue;
-    } else if (lowerLine.includes('experience') || lowerLine.includes('employment')) {
-      currentSection = 'experience';
-      continue;
-    } else if (lowerLine.includes('skills') || lowerLine.includes('technologies')) {
-      currentSection = 'skills';
-      continue;
-    } else if (lowerLine.includes('projects') || lowerLine.includes('portfolio')) {
-      currentSection = 'projects';
-      continue;
-    }
+  for (let i = 0; i < Math.min(6, lines.length); i++) {
+    const candidate = lines[i];
+    const lower = candidate.toLowerCase();
+    const hasIgnoreWord = ignoreNameWords.some((w) => lower.includes(w));
+    const isContactLine = lower.includes('@') || lower.includes('.com') || /\d{5,}/.test(candidate);
 
-    if (currentSection === 'education' && line.length > 5) {
-      if (data.education.length < 5) data.education.push(line);
-    } else if (currentSection === 'experience' && line.length > 5) {
-      if (data.experience.length < 8) data.experience.push(line);
-    } else if (currentSection === 'skills' && line.length > 2) {
-      if (data.skills.length < 10) data.skills.push(line);
-    } else if (currentSection === 'projects' && line.length > 5) {
-      if (data.projects.length < 5) data.projects.push(line);
-    } else if (!data.name && line.split(' ').length <= 4 && line.length > 3) {
-       data.name = line;
+    if (!hasIgnoreWord && !isContactLine) {
+      const words = candidate.split(/\s+/);
+      if (words.length >= 2 && words.length <= 4 && candidate.length <= 40) {
+        parsed.name = candidate;
+        break;
+      }
     }
   }
 
-  return data;
+  // 5. Section Partitioning
+  const SECTION_HEADERS = {
+    education: /^(education|academic background|academics|qualifications|degrees?)$/i,
+    experience: /^(experience|work experience|professional experience|employment history|work history)$/i,
+    skills: /^(skills|technical skills|technologies|core competencies|proficiencies|tools & technologies)$/i,
+    projects: /^(projects|personal projects|academic projects|key projects|portfolio projects)$/i,
+    certifications: /^(certifications?|licenses|credentials|courses & certifications?)$/i,
+    achievements: /^(achievements?|honors?|awards?|recognitions?|accomplishments?|hackathons?)$/i,
+  };
+
+  let currentSection = null;
+  const sectionContent = {
+    education: [],
+    experience: [],
+    skills: [],
+    projects: [],
+    certifications: [],
+    achievements: [],
+  };
+
+  for (const line of lines) {
+    // Check if line matches a major section header
+    const cleanHeader = line.replace(/[:\-#_]/g, '').trim();
+    let isHeader = false;
+
+    for (const [secKey, secRegex] of Object.entries(SECTION_HEADERS)) {
+      if (secRegex.test(cleanHeader)) {
+        currentSection = secKey;
+        isHeader = true;
+        break;
+      }
+    }
+
+    if (isHeader) continue;
+
+    if (currentSection && sectionContent[currentSection]) {
+      sectionContent[currentSection].push(line);
+    }
+  }
+
+  // 6. Section Parsers
+
+  // Parse Education
+  sectionContent.education.forEach((line) => {
+    if (line.length >= 5) {
+      parsed.education.push(line.replace(/^[•\-\*]\s*/, ''));
+    }
+  });
+
+  // Parse Experience
+  sectionContent.experience.forEach((line) => {
+    if (line.length >= 5) {
+      parsed.experience.push(line.replace(/^[•\-\*]\s*/, ''));
+    }
+  });
+
+  // Parse Projects
+  sectionContent.projects.forEach((line) => {
+    if (line.length >= 5) {
+      parsed.projects.push(line.replace(/^[•\-\*]\s*/, ''));
+    }
+  });
+
+  // Parse Certifications
+  sectionContent.certifications.forEach((line) => {
+    if (line.length >= 4) {
+      parsed.certifications.push(line.replace(/^[•\-\*]\s*/, ''));
+    }
+  });
+
+  // Parse Achievements
+  sectionContent.achievements.forEach((line) => {
+    if (line.length >= 4) {
+      parsed.achievements.push(line.replace(/^[•\-\*]\s*/, ''));
+    }
+  });
+
+  // Parse Skills (Combine skills section tokens + canonical taxonomy dictionary match)
+  const skillTokens = new Set();
+
+  // Extract from skills section
+  sectionContent.skills.forEach((line) => {
+    const cleanLine = line.replace(/^[•\-\*]\s*/, '').replace(/^(Languages|Frameworks|Databases|Tools|Cloud|AI|ML)\s*:\s*/i, '');
+    const tokens = cleanLine.split(/[,|•/;\t]+/).map((t) => t.trim()).filter(Boolean);
+    tokens.forEach((t) => {
+      if (t.length >= 2 && t.length <= 35) skillTokens.add(t);
+    });
+  });
+
+  // Cross-reference canonical seed skills across entire resume text
+  const lowerFullText = text.toLowerCase();
+  SEED_SKILLS.forEach((s) => {
+    const pattern = new RegExp(`\\b${escapeRegExp(s.name.toLowerCase())}\\b`, 'i');
+    if (pattern.test(lowerFullText)) {
+      skillTokens.add(s.name);
+    }
+  });
+
+  parsed.skills = Array.from(skillTokens);
+
+  return parsed;
 };
+
+function escapeRegExp(string) {
+  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

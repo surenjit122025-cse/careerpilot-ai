@@ -1,19 +1,24 @@
 import express from 'express';
-import { uploadResumeFile, parseResume, getResumes, deleteResume, analyzeResume, improveResumeText, getResumeAnalysis } from '../controllers/resume.controller.js';
-import { uploadResume } from '../middleware/upload.js';
+import {
+  uploadResumeFile,
+  getResumes,
+  getResumeById,
+  deleteResume,
+  parseResume,
+} from '../controllers/resume.controller.js';
+import { handleResumeUpload } from '../middleware/upload.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
+// Enforce student authentication & role authorization on all resume routes
 router.use(authenticate);
-router.use(authorize('student'));
+router.use(authorize('STUDENT'));
 
-router.post('/upload', uploadResume.single('resume'), uploadResumeFile);
-router.post('/parse', parseResume);
-router.post('/analyze', analyzeResume);
-router.post('/improve', improveResumeText);
+router.post('/upload', handleResumeUpload, uploadResumeFile);
 router.get('/', getResumes);
-router.get('/:id/analysis', getResumeAnalysis);
+router.get('/:id', getResumeById);
 router.delete('/:id', deleteResume);
+router.post('/parse', parseResume);
 
 export default router;

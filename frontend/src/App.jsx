@@ -12,6 +12,7 @@ import PlaceholderPage from './pages/PlaceholderPage';
 import Onboarding from './pages/Onboarding';
 import ProfilePage from './pages/ProfilePage';
 import Dashboard from './pages/student/Dashboard';
+import Resume from './pages/student/Resume';
 
 export default function App() {
   return (
@@ -111,16 +112,7 @@ export default function App() {
             <Route path="dashboard" element={<Dashboard />} />
 
             {/* 2. Resume */}
-            <Route
-              path="resume"
-              element={
-                <PlaceholderPage
-                  title="AI Resume Analyzer & Parser"
-                  phase="Phase 6 (Resume Engine)"
-                  description="Upload your resume to extract technical competencies, calculate ATS keyword match, and identify formatting gaps."
-                />
-              }
-            />
+            <Route path="resume" element={<Resume />} />
 
             {/* 3. Career */}
             <Route

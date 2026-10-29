@@ -44,6 +44,8 @@ const inMemoryStudentSkills = [];
 const inMemoryRecruiterProfiles = [];
 const inMemoryCompanies = [];
 const inMemoryPasswordResets = [];
+const inMemoryResumes = [];
+const inMemoryResumeAnalysis = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -485,6 +487,165 @@ function executeFallbackQuery(text, params) {
       };
     });
     return { rows };
+  }
+
+  
+  // --- RESUME & RESUME ANALYSIS (Phase 6) ---
+
+  // 25. INSERT INTO resumes
+  if (normalized.includes('insert into resumes')) {
+    const resume = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      file_name: params[1],
+      original_name: params[2],
+      file_url: params[3],
+      file_type: params[4],
+      file_size: params[5],
+      raw_text: params[6],
+      status: params[7] || 'PARSED',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryResumes.push(resume);
+    return { rows: [{ ...resume }] };
+  }
+
+  // 26. INSERT INTO resume_analysis
+  if (normalized.includes('insert into resume_analysis')) {
+    const analysis = {
+      id: crypto.randomUUID(),
+      resume_id: params[0],
+      student_profile_id: params[1],
+      name: params[2] || '',
+      email: params[3] || '',
+      phone: params[4] || '',
+      education: typeof params[5] === 'string' ? JSON.parse(params[5]) : (params[5] || []),
+      skills: typeof params[6] === 'string' ? JSON.parse(params[6]) : (params[6] || []),
+      experience: typeof params[7] === 'string' ? JSON.parse(params[7]) : (params[7] || []),
+      projects: typeof params[8] === 'string' ? JSON.parse(params[8]) : (params[8] || []),
+      certifications: typeof params[9] === 'string' ? JSON.parse(params[9]) : (params[9] || []),
+      achievements: typeof params[10] === 'string' ? JSON.parse(params[10]) : (params[10] || []),
+      links: typeof params[11] === 'string' ? JSON.parse(params[11]) : (params[11] || []),
+      raw_parsed_data: typeof params[12] === 'string' ? JSON.parse(params[12]) : (params[12] || {}),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const existingIdx = inMemoryResumeAnalysis.findIndex(a => a.resume_id === analysis.resume_id);
+    if (existingIdx !== -1) {
+      inMemoryResumeAnalysis[existingIdx] = { ...inMemoryResumeAnalysis[existingIdx], ...analysis };
+      return { rows: [inMemoryResumeAnalysis[existingIdx]] };
+    }
+    inMemoryResumeAnalysis.push(analysis);
+    return { rows: [{ ...analysis }] };
+  }
+
+  // 27. UPDATE resume_analysis
+  if (normalized.includes('update resume_analysis')) {
+    const resumeId = params[params.length - 1];
+    const existing = inMemoryResumeAnalysis.find(a => a.resume_id === resumeId);
+    if (existing) {
+      existing.name = params[0] ?? existing.name;
+      existing.email = params[1] ?? existing.email;
+      existing.phone = params[2] ?? existing.phone;
+      existing.education = typeof params[3] === 'string' ? JSON.parse(params[3]) : (params[3] ?? existing.education);
+      existing.skills = typeof params[4] === 'string' ? JSON.parse(params[4]) : (params[4] ?? existing.skills);
+      existing.experience = typeof params[5] === 'string' ? JSON.parse(params[5]) : (params[5] ?? existing.experience);
+      existing.projects = typeof params[6] === 'string' ? JSON.parse(params[6]) : (params[6] ?? existing.projects);
+      existing.certifications = typeof params[7] === 'string' ? JSON.parse(params[7]) : (params[7] ?? existing.certifications);
+      existing.achievements = typeof params[8] === 'string' ? JSON.parse(params[8]) : (params[8] ?? existing.achievements);
+      existing.links = typeof params[9] === 'string' ? JSON.parse(params[9]) : (params[9] ?? existing.links);
+      existing.raw_parsed_data = typeof params[10] === 'string' ? JSON.parse(params[10]) : (params[10] ?? existing.raw_parsed_data);
+      existing.updated_at = new Date().toISOString();
+      return { rows: [{ ...existing }] };
+    }
+    return { rows: [] };
+  }
+
+  // 28. UPDATE resumes SET status = ...
+  if (normalized.startsWith('update resumes')) {
+    const resumeId = params[params.length - 1];
+    let status = 'PARSED';
+    if (params.length > 1) {
+      status = params[0];
+    } else if (normalized.includes("'processing'")) {
+      status = 'PROCESSING';
+    } else if (normalized.includes("'failed'")) {
+      status = 'FAILED';
+    }
+    const existing = inMemoryResumes.find(r => r.id === resumeId);
+    if (existing) {
+      existing.status = status;
+      existing.updated_at = new Date().toISOString();
+      return { rows: [{ ...existing }] };
+    }
+    return { rows: [] };
+  }
+
+  // 29. SELECT ... FROM resumes JOIN / WHERE id = $1
+  if (normalized.startsWith('select') && normalized.includes('from resumes') && (normalized.includes('where r.id = $1') || normalized.includes('where id = $1'))) {
+    const resumeId = params[0];
+    const studentProfileId = params[1];
+    const resume = inMemoryResumes.find(r => r.id === resumeId && (!studentProfileId || r.student_profile_id === studentProfileId));
+    if (!resume) return { rows: [] };
+
+    const analysis = inMemoryResumeAnalysis.find(a => a.resume_id === resume.id) || null;
+    return {
+      rows: [
+        {
+          ...resume,
+          analysis,
+        },
+      ],
+    };
+  }
+
+  // 30. SELECT ... FROM resumes WHERE student_profile_id = $1
+  if (normalized.startsWith('select') && normalized.includes('from resumes') && normalized.includes('student_profile_id')) {
+    const profileId = params[0];
+    const matched = inMemoryResumes.filter(r => r.student_profile_id === profileId);
+    matched.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    const enriched = matched.map(r => {
+      const analysis = inMemoryResumeAnalysis.find(a => a.resume_id === r.id) || null;
+      return {
+        ...r,
+        analysis,
+      };
+    });
+    return { rows: enriched };
+  }
+
+  // 31. SELECT ... FROM resume_analysis WHERE resume_id = $1
+  if (normalized.startsWith('select') && normalized.includes('from resume_analysis') && normalized.includes('where resume_id = $1')) {
+    const resumeId = params[0];
+    const analysis = inMemoryResumeAnalysis.find(a => a.resume_id === resumeId);
+    return { rows: analysis ? [{ ...analysis }] : [] };
+  }
+
+  // 32. DELETE FROM resumes WHERE id = $1
+  if (normalized.startsWith('delete from resumes')) {
+    const resumeId = params[0];
+    const profileId = params[1];
+    const idx = inMemoryResumes.findIndex(r => r.id === resumeId && (!profileId || r.student_profile_id === profileId));
+    if (idx !== -1) {
+      const removed = inMemoryResumes.splice(idx, 1)[0];
+      const aIdx = inMemoryResumeAnalysis.findIndex(a => a.resume_id === resumeId);
+      if (aIdx !== -1) inMemoryResumeAnalysis.splice(aIdx, 1);
+      return { rows: [removed], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 33. DELETE FROM resume_analysis WHERE resume_id = $1
+  if (normalized.startsWith('delete from resume_analysis')) {
+    const resumeId = params[0];
+    const idx = inMemoryResumeAnalysis.findIndex(a => a.resume_id === resumeId);
+    if (idx !== -1) {
+      const removed = inMemoryResumeAnalysis.splice(idx, 1)[0];
+      return { rows: [removed], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
   }
 
   return { rows: [] };
