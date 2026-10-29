@@ -1,119 +1,244 @@
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { 
-  LayoutDashboard, FileText, Target, Award, Map, 
-  FolderOpen, Briefcase, FileInput, Mic, Bot, 
-  BarChart, User, Settings, LogOut, Sun, Moon, Menu, X
+import {
+  LayoutDashboard,
+  FileText,
+  Target,
+  Award,
+  Map,
+  FolderOpen,
+  Briefcase,
+  Layers,
+  Mic,
+  Bot,
+  BarChart2,
+  User,
+  Settings,
+  LogOut,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  Sparkles,
+  Compass,
+  Bell,
+  ChevronRight
 } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
+import { APP_NAME } from '../utils/constants';
+
+const SIDEBAR_LINKS = [
+  { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+  { name: 'Resume', path: '/resume', icon: FileText },
+  { name: 'Career', path: '/careers', icon: Target },
+  { name: 'Skills', path: '/skills', icon: Award },
+  { name: 'Roadmap', path: '/roadmap', icon: Map },
+  { name: 'Projects', path: '/projects', icon: FolderOpen },
+  { name: 'Jobs', path: '/jobs', icon: Briefcase },
+  { name: 'Applications', path: '/applications', icon: Layers },
+  { name: 'Interviews', path: '/interviews', icon: Mic },
+  { name: 'AI Assistant', path: '/assistant', icon: Bot },
+  { name: 'Analytics', path: '/analytics', icon: BarChart2 },
+  { name: 'Profile', path: '/profile', icon: User },
+  { name: 'Settings', path: '/settings', icon: Settings },
+];
 
 export default function StudentLayout() {
   const { user, logout } = useAuth();
-  const [darkMode, setDarkMode] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [darkMode, setDarkMode] = useState(() => {
+    return localStorage.getItem('careerpilot_theme') === 'light' ? false : true;
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
-    if (darkMode) document.documentElement.classList.add('dark');
-    else document.documentElement.classList.remove('dark');
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('careerpilot_theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('careerpilot_theme', 'light');
+    }
   }, [darkMode]);
 
-  const links = [
-    { name: 'Dashboard', path: '/dashboard', icon: <LayoutDashboard size={20} /> },
-    { name: 'Resume', path: '/dashboard/resume', icon: <FileText size={20} /> },
-    { name: 'Career', path: '/dashboard/career', icon: <Target size={20} /> },
-    { name: 'Skills', path: '/dashboard/skills', icon: <Award size={20} /> },
-    { name: 'Assessments', path: '/dashboard/assessments', icon: <Bot size={20} /> },
-    { name: 'Roadmap', path: '/dashboard/roadmap', icon: <Map size={20} /> },
-    { name: 'Projects', path: '/dashboard/projects', icon: <FolderOpen size={20} /> },
-    { name: 'Jobs', path: '/dashboard/jobs', icon: <Briefcase size={20} /> },
-    { name: 'Applications', path: '/dashboard/applications', icon: <FileInput size={20} /> },
-    { name: 'Interviews', path: '/dashboard/interviews', icon: <Mic size={20} /> },
-    { name: 'AI Assistant', path: '/dashboard/assistant', icon: <Bot size={20} /> },
-    { name: 'Analytics', path: '/dashboard/analytics', icon: <BarChart size={20} /> },
-    { name: 'Profile', path: '/dashboard/profile', icon: <User size={20} /> },
-    { name: 'Settings', path: '/dashboard/settings', icon: <Settings size={20} /> },
-  ];
+  // Close mobile sidebar on route change
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const currentRouteName =
+    SIDEBAR_LINKS.find((l) => l.path === location.pathname)?.name || 'Dashboard';
 
   return (
-    <div className={`min-h-screen flex ${darkMode ? 'dark bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
-      <Toaster position="top-right" />
-      
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex font-sans selection:bg-indigo-500 selection:text-white">
+      {/* Toast Notification Container */}
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          duration: 3500,
+          style: {
+            background: '#0f172a',
+            color: '#f8fafc',
+            border: '1px solid #334155',
+            fontSize: '12px',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)',
+          },
+        }}
+      />
+
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
       )}
 
-      {/* Sidebar */}
-      <aside className={`fixed lg:static top-0 left-0 z-50 w-64 h-full bg-white dark:bg-gray-800 border-r dark:border-gray-700 transition-transform ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className="p-6 flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-blue-600 dark:text-blue-400">CareerPilot AI</h1>
-          <button className="lg:hidden" onClick={() => setSidebarOpen(false)}>
-            <X size={24} className="text-gray-500" />
+      {/* Sidebar Container */}
+      <aside
+        className={`fixed lg:sticky top-0 left-0 z-50 w-64 h-screen bg-slate-950/95 lg:bg-slate-950 border-r border-slate-800/80 flex flex-col justify-between transition-transform duration-300 ease-in-out shrink-0 ${
+          sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
+        {/* Top Header in Sidebar */}
+        <div className="p-5 border-b border-slate-800/80 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform">
+              <Compass className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <span className="font-bold text-white tracking-tight flex items-center gap-1 text-sm">
+                {APP_NAME}
+                <Sparkles className="w-3 h-3 text-indigo-400" />
+              </span>
+              <span className="text-[10px] text-slate-500 block uppercase font-mono font-medium">
+                Personal Career OS
+              </span>
+            </div>
+          </Link>
+
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-900 transition"
+          >
+            <X className="w-5 h-5" />
           </button>
         </div>
-        
-        <nav className="mt-2 px-4 space-y-1 h-[calc(100vh-160px)] overflow-y-auto custom-scrollbar">
-          {links.map((link) => (
-            <NavLink
-              key={link.name}
-              to={link.path}
-              end={link.path === '/dashboard'}
-              className={({ isActive }) => 
-                `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
-                  isActive 
-                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 font-semibold' 
-                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700/50'
-                }`
-              }
-              onClick={() => setSidebarOpen(false)}
-            >
-              {link.icon}
-              <span>{link.name}</span>
-            </NavLink>
-          ))}
+
+        {/* Navigation Links (All 13 Requested Routes) */}
+        <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
+          <span className="px-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
+            Student Suite
+          </span>
+          {SIDEBAR_LINKS.map((link) => {
+            const Icon = link.icon;
+            const isActive = location.pathname === link.path;
+
+            return (
+              <NavLink
+                key={link.name}
+                to={link.path}
+                className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+                  isActive
+                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 transition ${
+                    isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-400'
+                  }`}
+                />
+                <span className="flex-1">{link.name}</span>
+                {isActive && <ChevronRight className="w-3.5 h-3.5 text-indigo-200" />}
+              </NavLink>
+            );
+          })}
         </nav>
 
-        <div className="absolute bottom-0 w-full p-4 border-t dark:border-gray-700 bg-white dark:bg-gray-800">
-          <button onClick={logout} className="flex items-center gap-3 px-4 py-2 w-full text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors">
-            <LogOut size={20} />
-            <span>Logout</span>
+        {/* User Profile & Logout Dock at Bottom */}
+        <div className="p-3 border-t border-slate-800/80 bg-slate-950 space-y-2">
+          <Link
+            to="/profile"
+            className="flex items-center gap-3 p-2 rounded-xl bg-slate-900/60 hover:bg-slate-900 border border-slate-800 transition group"
+          >
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-xs shadow-sm">
+              {user?.fullName ? user.fullName.charAt(0).toUpperCase() : 'S'}
+            </div>
+            <div className="flex-1 min-w-0">
+              <span className="text-xs font-semibold text-white block truncate group-hover:text-indigo-300 transition">
+                {user?.fullName || user?.email?.split('@')[0]}
+              </span>
+              <span className="text-[10px] text-slate-500 block truncate font-mono">
+                {user?.email}
+              </span>
+            </div>
+          </Link>
+
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 rounded-xl transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col min-h-screen w-full overflow-hidden">
-        <header className="h-16 flex items-center justify-between px-6 bg-white dark:bg-gray-800 border-b dark:border-gray-700 sticky top-0 z-30">
-          <button className="lg:hidden p-2 -ml-2 text-gray-600 dark:text-gray-300" onClick={() => setSidebarOpen(true)}>
-            <Menu size={24} />
-          </button>
-          
-          <div className="flex-1" />
-
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={() => setDarkMode(!darkMode)} 
-              className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors"
+      {/* Main View Area */}
+      <div className="flex-1 flex flex-col min-h-screen min-w-0 overflow-y-auto">
+        {/* Sticky Top Header */}
+        <header className="sticky top-0 z-30 h-16 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {/* Mobile Hamburger Button */}
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition"
             >
-              {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+              <Menu className="w-5 h-5" />
             </button>
-            
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
-                {user?.email?.[0].toUpperCase() || 'U'}
-              </div>
-              <span className="hidden sm:block font-medium text-gray-700 dark:text-gray-200">
-                {user?.email || 'User'}
-              </span>
+
+            {/* Breadcrumb / Current View */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 hidden sm:inline">Student OS /</span>
+              <h2 className="text-sm font-bold text-white tracking-tight">{currentRouteName}</h2>
             </div>
+          </div>
+
+          {/* Right Action Icons */}
+          <div className="flex items-center gap-3">
+            <Link
+              to="/onboarding"
+              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-medium transition"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Onboarding Wizard</span>
+            </Link>
+
+            {/* Dark / Light Mode Toggle */}
+            <button
+              onClick={() => setDarkMode(!darkMode)}
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
+            </button>
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-6 bg-gray-50 dark:bg-gray-900">
+        {/* Page Content Outlet */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <Outlet />
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

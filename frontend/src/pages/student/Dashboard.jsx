@@ -1,128 +1,151 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import {
   Target,
-  Award,
-  Briefcase,
   FileText,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
+  Award,
+  Mic,
+  Briefcase,
+  Layers,
   Sparkles,
   AlertCircle,
-  Code,
-  GraduationCap,
-  MapPin
+  ArrowRight,
+  TrendingUp,
+  RefreshCw
 } from 'lucide-react';
-import { profileService } from '../../services/profileService';
+import toast from 'react-hot-toast';
+import { dashboardService } from '../../services/dashboardService';
 import { useAuth } from '../../context/AuthContext';
 
-const mockChartData = [
-  { name: 'Week 1', score: 35 },
-  { name: 'Week 2', score: 45 },
-  { name: 'Week 3', score: 58 },
-  { name: 'Week 4', score: 65 },
-  { name: 'Week 5', score: 74 },
-  { name: 'Current', score: 82 },
-];
+// Reusable Dashboard Subcomponents
+import StatCard from '../../components/dashboard/StatCard';
+import CareerReadinessCard from '../../components/dashboard/CareerReadinessCard';
+import SkillGapCard from '../../components/dashboard/SkillGapCard';
+import CareerProgressChart from '../../components/dashboard/CareerProgressChart';
+import TodaysTasksCard from '../../components/dashboard/TodaysTasksCard';
+import RecommendedJobsCard from '../../components/dashboard/RecommendedJobsCard';
+import LearningProgressCard from '../../components/dashboard/LearningProgressCard';
+import RecentActivityCard from '../../components/dashboard/RecentActivityCard';
+import DashboardSkeleton from '../../components/dashboard/DashboardSkeleton';
+import DashboardError from '../../components/dashboard/DashboardError';
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const [profile, setProfile] = useState(null);
+
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadDashboard = async (isManualRefresh = false) => {
+    try {
+      if (isManualRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+
+      const dashboardData = await dashboardService.getDashboardData();
+      setData(dashboardData);
+
+      if (isManualRefresh) {
+        toast.success('Dashboard metrics refreshed!', {
+          style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155', fontSize: '12px' },
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load student dashboard', err);
+      setError(err.response?.data?.message || err.message || 'Failed to load dashboard metrics.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
-    async function fetchDashboardData() {
-      try {
-        const data = await profileService.getProfile();
-        setProfile(data);
-      } catch (err) {
-        console.error('Failed to load student dashboard profile', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchDashboardData();
+    loadDashboard();
   }, []);
 
   if (loading) {
-    return (
-      <div className="space-y-6 animate-pulse max-w-7xl mx-auto px-4 py-8">
-        <div className="h-10 bg-slate-800 rounded-xl w-1/3"></div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 bg-slate-800 rounded-xl"></div>
-          ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 h-72 bg-slate-800 rounded-xl"></div>
-          <div className="h-72 bg-slate-800 rounded-xl"></div>
-        </div>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
-  const studentName = profile?.full_name || user?.fullName || 'Student';
-  const targetRole = profile?.preferred_roles?.[0] || 'Software Engineer';
-  const skillsCount = profile?.skills?.length || 0;
+  if (error) {
+    return <DashboardError error={error} onRetry={() => loadDashboard(true)} />;
+  }
+
+  const { profile, targetRole, stats, skillsAnalysis, tasks, activities, recommendedJobs } = data;
+  const studentName = profile?.full_name || user?.fullName || 'Student Candidate';
   const isOnboarded = profile?.onboarding_completed;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className="space-y-6 max-w-7xl mx-auto px-4 py-8"
+      transition={{ duration: 0.35 }}
+      className="max-w-7xl mx-auto space-y-6 pb-12"
     >
-      {/* Welcome Banner */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+      {/* Top Welcome & Target Career Banner */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+
         <div className="space-y-1 relative z-10">
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
+            <h1 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
               Welcome back, {studentName}!
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-medium">
-              Student OS
+            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold">
+              Pro Student OS
             </span>
           </div>
-          <p className="text-xs md:text-sm text-slate-400">
+
+          <p className="text-xs sm:text-sm text-slate-400">
             {profile?.college
-              ? `${profile.degree || 'Degree'} • ${profile.college} (Graduating ${profile.graduation_year || 2026})`
-              : 'Here is your active career progression overview.'}
+              ? `${profile.degree || 'Degree'} in ${profile.branch || 'Engineering'} • ${profile.college} (Graduating ${profile.graduation_year || 2026})`
+              : 'Continuous AI career readiness & skill competency tracker.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-3 relative z-10">
+        <div className="flex items-center gap-3 relative z-10 self-stretch sm:self-auto justify-between sm:justify-end">
           <div className="text-right hidden sm:block">
-            <span className="text-[10px] text-slate-500 uppercase tracking-wider block font-semibold">Primary Target</span>
-            <span className="text-xs font-semibold text-indigo-300">{targetRole}</span>
+            <span className="text-[10px] text-slate-500 uppercase tracking-wider block font-semibold">
+              Primary Target
+            </span>
+            <span className="text-xs font-bold text-indigo-300">{stats.targetCareer}</span>
           </div>
+
+          <button
+            onClick={() => loadDashboard(true)}
+            disabled={refreshing}
+            title="Refresh metrics"
+            className="p-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-400 hover:text-white transition"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-indigo-400' : ''}`} />
+          </button>
+
           <Link
             to="/profile"
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-medium transition border border-slate-700 flex items-center gap-1.5"
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/30 transition flex items-center gap-1.5"
           >
             <span>Edit Profile</span>
           </Link>
         </div>
       </div>
 
-      {/* Incomplete Onboarding Banner Prompt */}
+      {/* Incomplete Onboarding Alert Banner */}
       {!isOnboarded && (
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <h3 className="text-xs font-bold text-amber-300">Complete Your 5-Step Career Onboarding</h3>
+              <h3 className="text-xs font-bold text-amber-300">Complete Your 5-Step Career Diagnostic Setup</h3>
               <p className="text-[11px] text-slate-400">
-                Unlock automated skill gap analysis, personalized roadmaps, and AI mock interviews by completing onboarding.
+                Calibrate accurate skill gap calculations and tailored project blueprints by finishing onboarding.
               </p>
             </div>
           </div>
           <Link
             to="/onboarding"
-            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition flex items-center gap-1 shrink-0 shadow-lg shadow-amber-500/20"
+            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shrink-0 shadow-lg shadow-amber-500/20"
           >
             <span>Finish Onboarding</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -130,160 +153,110 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Primary KPI Metrics Grid (All 6 Required Metrics) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        {/* 1. Career Readiness */}
         <StatCard
-          title="Career Readiness"
-          value={`${profile?.career_readiness_score || 78}%`}
-          subtitle={`Target Role: ${targetRole}`}
-          icon={<Target className="w-5 h-5 text-indigo-400" />}
-          badge="+6% this month"
-          badgeColor="text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
+          title="Readiness"
+          value={`${stats.careerReadiness}%`}
+          subtitle="Overall index"
+          icon={<Target className="w-4 h-4" />}
+          variant="indigo"
+          trend={{ value: '+6%', direction: 'up' }}
+          badgeText="Verified"
         />
+
+        {/* 2. Resume Score */}
         <StatCard
-          title="Skills Mastered"
-          value={`${skillsCount}`}
-          subtitle={`${skillsCount >= 5 ? 'Strong core foundations' : 'Add 3+ skills in profile'}`}
-          icon={<Award className="w-5 h-5 text-purple-400" />}
-          badge="Verified"
-          badgeColor="text-purple-400 bg-purple-500/10 border-purple-500/20"
+          title="Resume Score"
+          value={`${stats.resumeScore}/100`}
+          subtitle="ATS keyword match"
+          icon={<FileText className="w-4 h-4" />}
+          variant="sky"
+          isDemo
+          badgeText="Optimal"
         />
+
+        {/* 3. Skill Match */}
         <StatCard
-          title="Work Style Match"
-          value={profile?.work_preference || 'Flexible'}
-          subtitle={`Locations: ${(profile?.preferred_locations || ['Remote']).slice(0, 2).join(', ')}`}
-          icon={<Briefcase className="w-5 h-5 text-emerald-400" />}
-          badge="Configured"
-          badgeColor="text-teal-400 bg-teal-500/10 border-teal-500/20"
+          title="Skill Match"
+          value={`${stats.skillMatch}%`}
+          subtitle={`${skillsAnalysis.acquired.length}/${skillsAnalysis.totalRequired || 8} core skills`}
+          icon={<Award className="w-4 h-4" />}
+          variant="purple"
+          badgeText="Real-time"
         />
+
+        {/* 4. Interview Score */}
         <StatCard
-          title="ATS Resume Score"
-          value="84 / 100"
-          subtitle="Next: Upload PDF for Phase 5"
-          icon={<FileText className="w-5 h-5 text-sky-400" />}
-          badge="Optimal"
-          badgeColor="text-sky-400 bg-sky-500/10 border-sky-500/20"
+          title="Interview Score"
+          value={`${stats.interviewScore}%`}
+          subtitle="Rubric readiness"
+          icon={<Mic className="w-4 h-4" />}
+          variant="amber"
+          isDemo
+          badgeText="Benchmark"
+        />
+
+        {/* 5. Applications */}
+        <StatCard
+          title="Applications"
+          value={`${stats.activeApplications}`}
+          subtitle="1 interview stage"
+          icon={<Layers className="w-4 h-4" />}
+          variant="teal"
+          isDemo
+          badgeText="Active"
+        />
+
+        {/* 6. Target Career */}
+        <StatCard
+          title="Target Role"
+          value={stats.targetCareer.split(' ')[0]}
+          subtitle={stats.targetCareer}
+          icon={<Briefcase className="w-4 h-4" />}
+          variant="emerald"
+          badgeText="Goal"
         />
       </div>
 
-      {/* Main Grid: Readiness Trend & Profile Skills */}
+      {/* Row 2: Career Readiness Card & Skill Gap Card */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <CareerReadinessCard
+          score={stats.careerReadiness}
+          targetRole={stats.targetCareer}
+          skillsScore={stats.skillMatch}
+          resumeScore={stats.resumeScore}
+          projectsScore={75}
+          interviewScore={stats.interviewScore}
+        />
+
+        <SkillGapCard
+          targetRole={stats.targetCareer}
+          skillsAnalysis={skillsAnalysis}
+        />
+      </div>
+
+      {/* Row 3: Career Progress Chart & Today's Tasks */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Readiness Chart */}
-        <div className="lg:col-span-2 bg-slate-900/80 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-400" />
-                <span>Career Readiness Trajectory</span>
-              </h2>
-              <p className="text-xs text-slate-400">Progression index calibrated to benchmark role: {targetRole}</p>
-            </div>
-            <span className="text-xs font-semibold text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-lg border border-indigo-500/20">
-              Live Index
-            </span>
-          </div>
-
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={mockChartData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#1e293b" />
-                <XAxis dataKey="name" stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} />
-                <YAxis stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} domain={[0, 100]} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0f172a',
-                    borderColor: '#334155',
-                    borderRadius: '0.75rem',
-                    color: '#fff',
-                    fontSize: '12px',
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="score"
-                  stroke="#6366f1"
-                  strokeWidth={3}
-                  dot={{ r: 4, strokeWidth: 2, fill: '#6366f1' }}
-                  activeDot={{ r: 6, stroke: '#a855f7', strokeWidth: 2 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+        <div className="lg:col-span-2">
+          <CareerProgressChart currentScore={stats.careerReadiness} />
         </div>
-
-        {/* Profile Skills Inventory Snapshot */}
-        <div className="bg-slate-900/80 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <Code className="w-4 h-4 text-emerald-400" />
-                <span>Active Skills ({skillsCount})</span>
-              </h2>
-              <Link to="/profile" className="text-xs text-indigo-400 hover:underline">
-                Manage
-              </Link>
-            </div>
-
-            {skillsCount === 0 ? (
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center space-y-2">
-                <p className="text-xs text-slate-400">No skills logged yet.</p>
-                <Link
-                  to="/onboarding"
-                  className="inline-block px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-lg"
-                >
-                  Add Skills in Onboarding
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {(profile?.skills || []).slice(0, 6).map((skill) => (
-                  <div
-                    key={skill.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800/80 text-xs"
-                  >
-                    <div>
-                      <span className="font-semibold text-white block">{skill.name}</span>
-                      <span className="text-[10px] text-slate-500">{skill.category}</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-lg bg-indigo-500/10 text-indigo-300 text-[10px] font-medium border border-indigo-500/20">
-                      {skill.proficiencyLevel}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <Link
-            to="/profile"
-            className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-center text-xs font-semibold rounded-xl transition border border-slate-700 block"
-          >
-            Update Proficiency & Add Skills
-          </Link>
+        <div>
+          <TodaysTasksCard initialTasks={tasks} />
         </div>
+      </div>
+
+      {/* Row 4: Recommended Jobs & Learning Progress */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <RecommendedJobsCard jobs={recommendedJobs} />
+        <LearningProgressCard />
+      </div>
+
+      {/* Row 5: Recent Platform Activity Feed */}
+      <div>
+        <RecentActivityCard activities={activities} />
       </div>
     </motion.div>
-  );
-}
-
-function StatCard({ title, value, subtitle, icon, badge, badgeColor }) {
-  return (
-    <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col justify-between space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-400">{title}</span>
-        <div className="p-2 bg-slate-950 border border-slate-800 rounded-xl">{icon}</div>
-      </div>
-
-      <div>
-        <h3 className="text-2xl font-bold text-white tracking-tight">{value}</h3>
-        <p className="text-[11px] text-slate-500 truncate mt-0.5">{subtitle}</p>
-      </div>
-
-      {badge && (
-        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border self-start ${badgeColor}`}>
-          {badge}
-        </span>
-      )}
-    </div>
   );
 }

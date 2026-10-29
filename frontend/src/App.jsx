@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import RootLayout from './layouts/RootLayout';
+import StudentLayout from './layouts/StudentLayout';
 import HomePage from './pages/HomePage';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -17,38 +18,15 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<RootLayout />}>
+          {/* Public / Landing Page Routes under RootLayout */}
+          <Route element={<RootLayout />}>
             <Route index element={<HomePage />} />
-
-            {/* Public Authentication Routes */}
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />
             <Route path="forgot-password" element={<ForgotPassword />} />
             <Route path="reset-password" element={<ResetPassword />} />
 
-            {/* Public Taxonomy & Exploration Routes */}
-            <Route
-              path="careers"
-              element={
-                <PlaceholderPage
-                  title="Career Roles & Benchmarks"
-                  phase="Phase 2 Implemented / Phase 4 Visualizer"
-                  description="Explore canonical tech roles with demanded skills, salary ranges, and market demand index."
-                />
-              }
-            />
-            <Route
-              path="skills"
-              element={
-                <PlaceholderPage
-                  title="Skills Taxonomy Catalog"
-                  phase="Phase 2 Implemented / Phase 4 Visualizer"
-                  description="Search through canonical technical skills categorized by language, framework, cloud, and AI."
-                />
-              }
-            />
-
-            {/* Student Protected Routes (Requires STUDENT Role) */}
+            {/* Onboarding Wizard (Distraction-free Full Screen Experience) */}
             <Route
               path="onboarding"
               element={
@@ -57,132 +35,30 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+
+            {/* Public Taxonomy Explorer Fallbacks */}
             <Route
-              path="dashboard"
+              path="catalog/careers"
               element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <Dashboard />
-                </ProtectedRoute>
+                <PlaceholderPage
+                  title="Career Roles Catalog"
+                  phase="Phase 2 Taxonomy"
+                  description="Explore canonical tech roles with demanded skills, salary ranges, and market demand index."
+                />
               }
             />
             <Route
-              path="profile"
+              path="catalog/skills"
               element={
-                <ProtectedRoute allowedRoles={['STUDENT', 'RECRUITER', 'ADMIN']}>
-                  <ProfilePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="resume"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="AI Resume Analyzer"
-                    phase="Phase 5 (Resume Engine)"
-                    description="Upload your resume to extract technical keywords and calculate ATS match scores."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="roadmap"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="Personalized Learning Roadmap"
-                    phase="Phase 5 (Roadmap Engine)"
-                    description="LLM-generated step-by-step milestones to close your identified skill gaps."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="projects"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="Recommended Projects"
-                    phase="Phase 5 (Projects)"
-                    description="Curated project blueprints designed to demonstrate mastery of required skills."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="jobs"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT', 'RECRUITER']}>
-                  <PlaceholderPage
-                    title="Semantic Job Matching"
-                    phase="Phase 6 (Job Board)"
-                    description="Discover career opportunities ranked by semantic skill match percentage."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="applications"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="Application Tracking Board"
-                    phase="Phase 6 (Pipeline)"
-                    description="Track your active job applications across screening, interview, and offer stages."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="interviews"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="AI Mock Interview Arena"
-                    phase="Phase 7 (Interview Practice)"
-                    description="Practice real-time technical and behavioral interviews with instant AI rubric evaluation."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="assistant"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="AI Career Assistant"
-                    phase="Phase 7 (Career Mentor)"
-                    description="Interactive conversational mentor for career strategy and interview prep."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="analytics"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <PlaceholderPage
-                    title="Career Analytics"
-                    phase="Phase 5 (Analytics)"
-                    description="Growth trajectory, assessment trends, and skill verification tracking."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="settings"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT', 'RECRUITER', 'ADMIN']}>
-                  <PlaceholderPage
-                    title="Account & Privacy Settings"
-                    phase="Phase 3 (Settings)"
-                    description="Password update, security tokens, and session management."
-                  />
-                </ProtectedRoute>
+                <PlaceholderPage
+                  title="Skills Taxonomy Catalog"
+                  phase="Phase 2 Taxonomy"
+                  description="Search through canonical technical skills categorized by language, framework, cloud, and AI."
+                />
               }
             />
 
-            {/* Recruiter Protected Routes (Requires RECRUITER Role) */}
+            {/* Recruiter Routes */}
             <Route
               path="recruiter/dashboard"
               element={
@@ -208,7 +84,7 @@ export default function App() {
               }
             />
 
-            {/* Admin Protected Routes (Requires ADMIN Role) */}
+            {/* Admin Routes */}
             <Route
               path="admin/dashboard"
               element={
@@ -221,19 +97,166 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+          </Route>
 
-            {/* Catch-all 404 Route */}
+          {/* SaaS Student Suite under StudentLayout (Sidebar Navigation) */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['STUDENT']}>
+                <StudentLayout />
+              </ProtectedRoute>
+            }
+          >
+            {/* 1. Dashboard */}
+            <Route path="dashboard" element={<Dashboard />} />
+
+            {/* 2. Resume */}
             <Route
-              path="*"
+              path="resume"
               element={
                 <PlaceholderPage
-                  title="Page Not Found"
-                  phase="Phase 1 Foundation"
-                  description="The page you requested does not exist in CareerPilot AI."
+                  title="AI Resume Analyzer & Parser"
+                  phase="Phase 6 (Resume Engine)"
+                  description="Upload your resume to extract technical competencies, calculate ATS keyword match, and identify formatting gaps."
+                />
+              }
+            />
+
+            {/* 3. Career */}
+            <Route
+              path="careers"
+              element={
+                <PlaceholderPage
+                  title="Career Roles & Benchmarks"
+                  phase="Phase 2 Implemented / Phase 4 Visualizer"
+                  description="Explore canonical tech roles with demanded skills, salary ranges, and market demand index."
+                />
+              }
+            />
+
+            {/* 4. Skills */}
+            <Route
+              path="skills"
+              element={
+                <PlaceholderPage
+                  title="Skills Taxonomy Catalog"
+                  phase="Phase 2 Implemented / Phase 4 Visualizer"
+                  description="Search through canonical technical skills categorized by language, framework, cloud, and AI."
+                />
+              }
+            />
+
+            {/* 5. Roadmap */}
+            <Route
+              path="roadmap"
+              element={
+                <PlaceholderPage
+                  title="Personalized Learning Roadmap"
+                  phase="Phase 7 (Roadmap Engine)"
+                  description="LLM-generated step-by-step milestones to close your identified skill gaps."
+                />
+              }
+            />
+
+            {/* 6. Projects */}
+            <Route
+              path="projects"
+              element={
+                <PlaceholderPage
+                  title="Recommended Project Blueprints"
+                  phase="Phase 7 (Projects)"
+                  description="Curated project blueprints designed to demonstrate mastery of demanded industry skills."
+                />
+              }
+            />
+
+            {/* 7. Jobs */}
+            <Route
+              path="jobs"
+              element={
+                <PlaceholderPage
+                  title="Semantic Job Matching Board"
+                  phase="Phase 8 (Job Board)"
+                  description="Discover career opportunities ranked by semantic skill match percentage and compensation."
+                />
+              }
+            />
+
+            {/* 8. Applications */}
+            <Route
+              path="applications"
+              element={
+                <PlaceholderPage
+                  title="Application Pipeline Tracker"
+                  phase="Phase 8 (Pipeline)"
+                  description="Track your active job applications across screening, interview, and offer stages."
+                />
+              }
+            />
+
+            {/* 9. Interviews */}
+            <Route
+              path="interviews"
+              element={
+                <PlaceholderPage
+                  title="AI Mock Interview Arena"
+                  phase="Phase 9 (Interview Practice)"
+                  description="Practice real-time technical and behavioral interviews with instant AI rubric evaluation."
+                />
+              }
+            />
+
+            {/* 10. AI Assistant */}
+            <Route
+              path="assistant"
+              element={
+                <PlaceholderPage
+                  title="AI Career Assistant"
+                  phase="Phase 9 (Career Mentor)"
+                  description="Interactive conversational mentor for career strategy and interview prep."
+                />
+              }
+            />
+
+            {/* 11. Analytics */}
+            <Route
+              path="analytics"
+              element={
+                <PlaceholderPage
+                  title="Comprehensive Career Analytics"
+                  phase="Phase 10 (Analytics)"
+                  description="Growth trajectory, assessment trends, and skill verification tracking."
+                />
+              }
+            />
+
+            {/* 12. Profile */}
+            <Route path="profile" element={<ProfilePage />} />
+
+            {/* 13. Settings */}
+            <Route
+              path="settings"
+              element={
+                <PlaceholderPage
+                  title="Account & Security Settings"
+                  phase="Phase 3 (Settings)"
+                  description="Password update, security tokens, session management, and notification preferences."
                 />
               }
             />
           </Route>
+
+          {/* Catch-all 404 Route */}
+          <Route
+            path="*"
+            element={
+              <PlaceholderPage
+                title="Page Not Found"
+                phase="CareerPilot AI"
+                description="The page you requested does not exist."
+              />
+            }
+          />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
