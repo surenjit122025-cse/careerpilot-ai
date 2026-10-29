@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { resumeService } from '../../services/resumeService';
+import ResumeScoreDashboard from '../../components/resume/ResumeScoreDashboard';
 
 const ALLOWED_MIME = [
   'application/pdf',
@@ -57,11 +58,29 @@ export default function Resume() {
   const [reparsingId, setReparsingId] = useState(null);
 
   // Active view tab
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('ai_score');
   const [copiedRawText, setCopiedRawText] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
   const fileInputRef = useRef(null);
+
+  const handleAnalysisUpdated = (updated) => {
+    setResumes((prev) =>
+      prev.map((r) => {
+        if (r.id === activeResumeId) {
+          return {
+            ...r,
+            analysis: {
+              ...r.analysis,
+              ...updated,
+              ...(updated.analysis || {}),
+            },
+          };
+        }
+        return r;
+      })
+    );
+  };
 
   useEffect(() => {
     loadResumes();
@@ -543,6 +562,12 @@ export default function Resume() {
                   <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-semibold uppercase tracking-wider">
                     {activeResume.status || 'PARSED'}
                   </span>
+                  {analysis?.overall_score !== undefined && (
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold flex items-center gap-1 shadow-xs">
+                      <Sparkles size={12} className="text-blue-600 dark:text-blue-400" />
+                      Score: {analysis.overall_score}/100
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-y-1 gap-x-4 mt-1 text-xs text-gray-500 dark:text-gray-400">
                   {analysis?.email && (
@@ -598,6 +623,11 @@ export default function Resume() {
           {/* Navigation Tabs */}
           <div className="flex border-b border-gray-100 dark:border-gray-700 px-6 gap-6 text-sm overflow-x-auto">
             {[
+              {
+                id: 'ai_score',
+                label: analysis?.overall_score ? `AI Score (${analysis.overall_score}/100)` : 'AI Score & Analysis',
+                icon: Sparkles,
+              },
               { id: 'overview', label: 'Overview & Contacts', icon: Layers },
               {
                 id: 'skills',
@@ -642,6 +672,14 @@ export default function Resume() {
 
           {/* Tab Content Panels */}
           <div className="p-6">
+            {/* 0. AI Score & Multi-Dimensional Analyzer */}
+            {activeTab === 'ai_score' && (
+              <ResumeScoreDashboard
+                resume={activeResume}
+                onAnalysisUpdated={handleAnalysisUpdated}
+              />
+            )}
+
             {/* 1. Overview & Contacts */}
             {activeTab === 'overview' && (
               <div className="space-y-6">

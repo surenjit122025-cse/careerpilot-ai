@@ -263,12 +263,20 @@ CREATE TABLE IF NOT EXISTS resume_analysis (
     achievements JSONB NOT NULL DEFAULT '[]'::jsonb,
     links JSONB NOT NULL DEFAULT '[]'::jsonb,
     raw_parsed_data JSONB,
+    overall_score INTEGER DEFAULT 0,
+    breakdown JSONB DEFAULT '{}'::jsonb,
+    strengths JSONB DEFAULT '[]'::jsonb,
+    weaknesses JSONB DEFAULT '[]'::jsonb,
+    missing_skills JSONB DEFAULT '[]'::jsonb,
+    recommendations JSONB DEFAULT '[]'::jsonb,
+    quality_assessment TEXT DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_resume_analysis_resume_id ON resume_analysis(resume_id);
 CREATE INDEX IF NOT EXISTS idx_resume_analysis_student ON resume_analysis(student_profile_id);
+CREATE INDEX IF NOT EXISTS idx_resume_analysis_score ON resume_analysis(overall_score DESC);
 
 CREATE TRIGGER update_resume_analysis_timestamp
 BEFORE UPDATE ON resume_analysis

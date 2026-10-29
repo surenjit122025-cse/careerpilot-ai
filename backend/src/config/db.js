@@ -545,17 +545,28 @@ function executeFallbackQuery(text, params) {
     const resumeId = params[params.length - 1];
     const existing = inMemoryResumeAnalysis.find(a => a.resume_id === resumeId);
     if (existing) {
-      existing.name = params[0] ?? existing.name;
-      existing.email = params[1] ?? existing.email;
-      existing.phone = params[2] ?? existing.phone;
-      existing.education = typeof params[3] === 'string' ? JSON.parse(params[3]) : (params[3] ?? existing.education);
-      existing.skills = typeof params[4] === 'string' ? JSON.parse(params[4]) : (params[4] ?? existing.skills);
-      existing.experience = typeof params[5] === 'string' ? JSON.parse(params[5]) : (params[5] ?? existing.experience);
-      existing.projects = typeof params[6] === 'string' ? JSON.parse(params[6]) : (params[6] ?? existing.projects);
-      existing.certifications = typeof params[7] === 'string' ? JSON.parse(params[7]) : (params[7] ?? existing.certifications);
-      existing.achievements = typeof params[8] === 'string' ? JSON.parse(params[8]) : (params[8] ?? existing.achievements);
-      existing.links = typeof params[9] === 'string' ? JSON.parse(params[9]) : (params[9] ?? existing.links);
-      existing.raw_parsed_data = typeof params[10] === 'string' ? JSON.parse(params[10]) : (params[10] ?? existing.raw_parsed_data);
+      if (normalized.includes('overall_score')) {
+        // AI Analysis Score Update
+        existing.overall_score = params[0] ?? existing.overall_score;
+        existing.breakdown = typeof params[1] === 'string' ? JSON.parse(params[1]) : (params[1] ?? existing.breakdown);
+        existing.strengths = typeof params[2] === 'string' ? JSON.parse(params[2]) : (params[2] ?? existing.strengths);
+        existing.weaknesses = typeof params[3] === 'string' ? JSON.parse(params[3]) : (params[3] ?? existing.weaknesses);
+        existing.missing_skills = typeof params[4] === 'string' ? JSON.parse(params[4]) : (params[4] ?? existing.missing_skills);
+        existing.recommendations = typeof params[5] === 'string' ? JSON.parse(params[5]) : (params[5] ?? existing.recommendations);
+        existing.quality_assessment = params[6] ?? existing.quality_assessment;
+      } else {
+        existing.name = params[0] ?? existing.name;
+        existing.email = params[1] ?? existing.email;
+        existing.phone = params[2] ?? existing.phone;
+        existing.education = typeof params[3] === 'string' ? JSON.parse(params[3]) : (params[3] ?? existing.education);
+        existing.skills = typeof params[4] === 'string' ? JSON.parse(params[4]) : (params[4] ?? existing.skills);
+        existing.experience = typeof params[5] === 'string' ? JSON.parse(params[5]) : (params[5] ?? existing.experience);
+        existing.projects = typeof params[6] === 'string' ? JSON.parse(params[6]) : (params[6] ?? existing.projects);
+        existing.certifications = typeof params[7] === 'string' ? JSON.parse(params[7]) : (params[7] ?? existing.certifications);
+        existing.achievements = typeof params[8] === 'string' ? JSON.parse(params[8]) : (params[8] ?? existing.achievements);
+        existing.links = typeof params[9] === 'string' ? JSON.parse(params[9]) : (params[9] ?? existing.links);
+        existing.raw_parsed_data = typeof params[10] === 'string' ? JSON.parse(params[10]) : (params[10] ?? existing.raw_parsed_data);
+      }
       existing.updated_at = new Date().toISOString();
       return { rows: [{ ...existing }] };
     }

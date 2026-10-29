@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import os
 from dotenv import load_dotenv
+from app.api.resume import router as resume_router
 
 # Load environment configuration
 load_dotenv()
@@ -21,6 +22,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Health endpoint
 @app.get("/health")
 def health_check():
     """
@@ -33,6 +35,9 @@ def health_check():
         "service": "CareerPilot ML Service",
         "version": "1.0.0"
     }
+
+# Mount AI Resume Analysis Router
+app.include_router(resume_router)
 
 if __name__ == "__main__":
     import uvicorn

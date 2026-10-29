@@ -54,4 +54,28 @@ export const resumeService = {
     const res = await apiClient.post('/resume/parse', { id });
     return res.data?.data;
   },
+
+  /**
+   * Triggers AI Multi-Dimensional Analysis & ATS Scoring
+   */
+  analyzeResume: async (id) => {
+    const res = await apiClient.post('/resume/analyze', { id });
+    return res.data?.data;
+  },
+
+  /**
+   * Retrieves previously computed AI analysis & breakdown
+   */
+  getResumeAnalysis: async (id) => {
+    const res = await apiClient.get(`/resume/${id}/analysis`);
+    return res.data?.data;
+  },
+
+  /**
+   * Enhances statement wording without inventing facts
+   */
+  improveResumeText: async (text, section = 'experience') => {
+    const res = await apiClient.post('/resume/improve', { text, section });
+    return res.data?.data;
+  },
 };

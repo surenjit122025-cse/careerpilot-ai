@@ -5,6 +5,9 @@ import {
   getResumeById,
   deleteResume,
   parseResume,
+  analyzeResume,
+  improveResumeText,
+  getResumeAnalysis,
 } from '../controllers/resume.controller.js';
 import { handleResumeUpload } from '../middleware/upload.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
@@ -17,6 +20,10 @@ router.use(authorize('STUDENT'));
 
 router.post('/upload', handleResumeUpload, uploadResumeFile);
 router.get('/', getResumes);
+router.post('/analyze', analyzeResume);
+router.post('/improve', improveResumeText);
+router.post('/:id/analyze', analyzeResume);
+router.get('/:id/analysis', getResumeAnalysis);
 router.get('/:id', getResumeById);
 router.delete('/:id', deleteResume);
 router.post('/parse', parseResume);
