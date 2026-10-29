@@ -1,10 +1,40 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+import os
+from dotenv import load_dotenv
 
-app = FastAPI(title="CareerPilot AI ML Service")
+# Load environment configuration
+load_dotenv()
+
+app = FastAPI(
+    title="CareerPilot AI — ML & Inference Service",
+    description="FastAPI service powering resume parsing, semantic matching, and AI career guidance",
+    version="1.0.0"
+)
+
+# CORS configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/health")
 def health_check():
+    """
+    Health check endpoint for the ML service.
+    Returns status and service metadata.
+    """
     return {
         "success": True,
-        "message": "ML Service is running"
+        "status": "healthy",
+        "service": "CareerPilot ML Service",
+        "version": "1.0.0"
     }
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run("app.main:app", host="0.0.0.0", port=port, reload=True)
