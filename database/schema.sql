@@ -1,7 +1,7 @@
 -- ==============================================================================
--- CareerPilot AI — Phase 2 Normalized PostgreSQL Schema
+-- CareerPilot AI — Phase 2 & 3 Normalized PostgreSQL Schema
 -- Tables: users, companies, student_profiles, recruiter_profiles,
---         skills, career_roles, career_role_skills
+--         skills, career_roles, career_role_skills, password_resets
 -- ==============================================================================
 
 -- 1. Enable Required PostgreSQL Extensions
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(50) NOT NULL CHECK (role IN ('student', 'recruiter', 'admin')),
+    role VARCHAR(50) NOT NULL CHECK (UPPER(role) IN ('STUDENT', 'RECRUITER', 'ADMIN')),
     is_active BOOLEAN NOT NULL DEFAULT true,
     is_verified BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -37,7 +37,21 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 4. Companies Table
+-- 4. Password Resets Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS password_resets (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) NOT NULL,
+    token VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_token ON password_resets(token);
+CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email);
+
+-- -----------------------------------------------------------------------------
+-- 5. Companies Table
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS companies (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -55,7 +69,7 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 5. Skills Taxonomy Table
+-- 6. Skills Taxonomy Table
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS skills (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -75,7 +89,7 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 6. Career Roles Benchmark Table
+-- 7. Career Roles Benchmark Table
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS career_roles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -99,7 +113,7 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 7. Career Role Skills (Many-to-Many Junction Table)
+-- 8. Career Role Skills (Many-to-Many Junction Table)
 -- Normalized relationship mapping required skills and weights to career roles
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS career_role_skills (
@@ -124,7 +138,7 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 8. Student Profiles Table
+-- 9. Student Profiles Table
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS student_profiles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -152,7 +166,7 @@ FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
 
 -- -----------------------------------------------------------------------------
--- 9. Recruiter Profiles Table
+-- 10. Recruiter Profiles Table
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS recruiter_profiles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

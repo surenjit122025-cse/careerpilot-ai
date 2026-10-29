@@ -1,28 +1,120 @@
 import { useState } from 'react';
-import axios from 'axios';
+import { Link } from 'react-router-dom';
+import { apiClient } from '../services/api';
+import { Mail, ArrowLeft, Send, CheckCircle2, AlertCircle } from 'lucide-react';
+import { motion } from 'framer-motion';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
-  const [msg, setMsg] = useState('');
+  const [message, setMessage] = useState('');
+  const [debugToken, setDebugToken] = useState('');
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
+    setMessage('');
+    setDebugToken('');
+    setIsSubmitting(true);
+
     try {
-      await axios.post('/auth/forgot-password', { email });
-      setMsg('Reset link sent if email exists.');
+      const res = await apiClient.post('/auth/forgot-password', { email });
+      setMessage(res.data?.message || 'Password reset instructions have been sent.');
+      if (res.data?.data?.debugToken) {
+        setDebugToken(res.data.data.debugToken);
+      }
     } catch (err) {
-      setMsg('Error processing request.');
+      setError(err.response?.data?.message || 'Failed to process password reset request.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <form onSubmit={handleSubmit} className="bg-white p-8 rounded shadow-md w-96">
-        <h2 className="text-2xl mb-4 font-bold text-center">Forgot Password</h2>
-        {msg && <div className="bg-green-100 text-green-600 p-2 mb-4 rounded">{msg}</div>}
-        <input className="w-full mb-4 p-2 border rounded" type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} required />
-        <button className="w-full bg-blue-600 text-white p-2 rounded hover:bg-blue-700">Send Reset Link</button>
-      </form>
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+        className="w-full max-w-md bg-slate-900/80 border border-slate-800 backdrop-blur-md rounded-2xl p-8 shadow-2xl space-y-6"
+      >
+        <div className="text-center space-y-2">
+          <h1 className="text-2xl font-bold text-white tracking-tight">Forgot Password</h1>
+          <p className="text-xs text-slate-400">
+            Enter your account email to receive secure password recovery instructions
+          </p>
+        </div>
+
+        {message && (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs space-y-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{message}</span>
+            </div>
+            {debugToken && (
+              <div className="pt-1 border-t border-emerald-500/20 text-[11px] text-slate-300">
+                <span className="text-slate-400">Dev Reset Token:</span>{' '}
+                <Link
+                  to={`/reset-password?token=${debugToken}`}
+                  className="font-mono text-indigo-400 hover:underline break-all"
+                >
+                  Click to proceed to reset password
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4 text-left">
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-300">Account Email</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
+                className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {isSubmitting ? (
+              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <>
+                <Send className="w-3.5 h-3.5" />
+                <span>Send Reset Instructions</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        <div className="text-center pt-2">
+          <Link
+            to="/login"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Sign In</span>
+          </Link>
+        </div>
+      </motion.div>
     </div>
   );
 }

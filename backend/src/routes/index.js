@@ -2,11 +2,28 @@ import { Router } from 'express';
 import healthRoutes from './health.routes.js';
 import skillRoutes from './skill.routes.js';
 import careerRoutes from './career.routes.js';
+import authRoutes from './auth.routes.js';
+import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { sendSuccess } from '../utils/response.js';
 
 const router = Router();
 
 router.use('/health', healthRoutes);
+router.use('/auth', authRoutes);
 router.use('/skills', skillRoutes);
 router.use('/careers', careerRoutes);
+
+// Test endpoints to verify RBAC and Protected routes
+router.get('/protected-test', authenticate, (req, res) => {
+  sendSuccess(res, 'Access granted to protected route', { user: req.user });
+});
+
+router.get('/recruiter-only', authenticate, authorize('RECRUITER'), (req, res) => {
+  sendSuccess(res, 'Access granted to recruiter-only route', { user: req.user });
+});
+
+router.get('/admin-only', authenticate, authorize('ADMIN'), (req, res) => {
+  sendSuccess(res, 'Access granted to admin-only route', { user: req.user });
+});
 
 export default router;
