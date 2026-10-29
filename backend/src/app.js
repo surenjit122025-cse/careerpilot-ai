@@ -2,6 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import apiRoutes from './routes/index.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { testConnection } from './config/db.js';
 
 const app = express();
 
@@ -9,35 +12,33 @@ const app = express();
 app.use(helmet());
 app.use(cors({
   origin: process.env.CORS_ORIGIN || '*',
-  credentials: true
+  credentials: true,
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(morgan('dev'));
 
-// Health check endpoint
+if (process.env.NODE_ENV !== 'test') {
+  app.use(morgan('dev'));
+}
+
+// Direct health route for Phase 1 backward compatibility
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     success: true,
-    message: 'CareerPilot API is running'
+    message: 'CareerPilot API is running',
   });
 });
 
-// 404 Handler
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: `Route not found: ${req.method} ${req.originalUrl}`
-  });
-});
+// Mount modular API routes
+app.use('/api', apiRoutes);
 
-// Global Error Handler
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.statusCode || 500).json({
-    success: false,
-    message: err.message || 'Internal Server Error'
-  });
-});
+// 404 Handler for undefined routes
+app.use(notFoundHandler);
+
+// Centralized Global Error Handler
+app.use(errorHandler);
+
+// Perform async database connection test on initialization
+testConnection().catch(() => {});
 
 export default app;

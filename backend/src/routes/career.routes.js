@@ -1,15 +1,10 @@
-import express from 'express';
-import { recommendCareers, selectTargetCareer, getCareerRecommendations, getCurrentCareer } from '../controllers/career.controller.js';
-import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { Router } from 'express';
+import { getCareers, getCareerById } from '../controllers/career.controller.js';
+import { validatePagination, validateCareerId } from '../middleware/validateRequest.js';
 
-const router = express.Router();
+const router = Router();
 
-router.use(authenticate);
-router.use(authorize('student'));
-
-router.post('/recommend', recommendCareers);
-router.post('/select', selectTargetCareer);
-router.get('/recommendations', getCareerRecommendations);
-router.get('/current', getCurrentCareer);
+router.get('/', validatePagination, getCareers);
+router.get('/:id', validateCareerId, getCareerById);
 
 export default router;

@@ -1,13 +1,14 @@
--- CareerPilot AI — Foundational Database Schema
--- Phase 1: Base setup & Extensions
+-- ==============================================================================
+-- CareerPilot AI — Phase 2 Normalized PostgreSQL Schema
+-- Tables: users, companies, student_profiles, recruiter_profiles,
+--         skills, career_roles, career_role_skills
+-- ==============================================================================
 
--- Enable UUID extension for unique primary keys
+-- 1. Enable Required PostgreSQL Extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
--- Enable pg_trgm extension for fast text search and skill matching (Phase 2+)
 CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 
--- Automated updated_at trigger helper
+-- 2. Automated updated_at Trigger Function
 CREATE OR REPLACE FUNCTION update_timestamp_column()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -16,5 +17,158 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Schema note: Domain entity tables (users, profiles, skills, roadmaps, etc.)
--- will be incrementally applied via database/migrations in subsequent phases.
+-- -----------------------------------------------------------------------------
+-- 3. Users Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(50) NOT NULL CHECK (role IN ('student', 'recruiter', 'admin')),
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    is_verified BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TRIGGER update_users_timestamp
+BEFORE UPDATE ON users
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 4. Companies Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS companies (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(255) NOT NULL UNIQUE,
+    industry VARCHAR(150),
+    website VARCHAR(255),
+    logo_url VARCHAR(512),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TRIGGER update_companies_timestamp
+BEFORE UPDATE ON companies
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 5. Skills Taxonomy Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS skills (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL UNIQUE,
+    category VARCHAR(100) NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_skills_name ON skills(name);
+CREATE INDEX IF NOT EXISTS idx_skills_category ON skills(category);
+
+CREATE TRIGGER update_skills_timestamp
+BEFORE UPDATE ON skills
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 6. Career Roles Benchmark Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS career_roles (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    title VARCHAR(150) NOT NULL UNIQUE,
+    slug VARCHAR(150) NOT NULL UNIQUE,
+    domain VARCHAR(100) NOT NULL,
+    description TEXT,
+    salary_min INTEGER,
+    salary_max INTEGER,
+    market_demand_index DECIMAL(3,2) NOT NULL DEFAULT 0.85 CHECK (market_demand_index >= 0.00 AND market_demand_index <= 1.00),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_career_roles_slug ON career_roles(slug);
+CREATE INDEX IF NOT EXISTS idx_career_roles_domain ON career_roles(domain);
+
+CREATE TRIGGER update_career_roles_timestamp
+BEFORE UPDATE ON career_roles
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 7. Career Role Skills (Many-to-Many Junction Table)
+-- Normalized relationship mapping required skills and weights to career roles
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS career_role_skills (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    career_role_id UUID NOT NULL REFERENCES career_roles(id) ON DELETE CASCADE,
+    skill_id UUID NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    importance VARCHAR(50) NOT NULL DEFAULT 'Critical' CHECK (importance IN ('Critical', 'High', 'Medium', 'Low')),
+    is_core BOOLEAN NOT NULL DEFAULT true,
+    required_proficiency VARCHAR(50) NOT NULL DEFAULT 'Intermediate' CHECK (required_proficiency IN ('Beginner', 'Intermediate', 'Advanced', 'Expert')),
+    weight DECIMAL(3,2) NOT NULL DEFAULT 1.00 CHECK (weight >= 0.00 AND weight <= 1.00),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT unique_career_role_skill UNIQUE (career_role_id, skill_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_crs_career_role_id ON career_role_skills(career_role_id);
+CREATE INDEX IF NOT EXISTS idx_crs_skill_id ON career_role_skills(skill_id);
+
+CREATE TRIGGER update_crs_timestamp
+BEFORE UPDATE ON career_role_skills
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 8. Student Profiles Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS student_profiles (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    full_name VARCHAR(255) NOT NULL,
+    headline VARCHAR(255),
+    bio TEXT,
+    education_level VARCHAR(100),
+    college VARCHAR(255),
+    degree VARCHAR(100),
+    branch VARCHAR(100),
+    graduation_year INT,
+    target_career_id UUID REFERENCES career_roles(id) ON DELETE SET NULL,
+    career_readiness_score DECIMAL(5,2) NOT NULL DEFAULT 0.00 CHECK (career_readiness_score >= 0.00 AND career_readiness_score <= 100.00),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_student_profiles_user_id ON student_profiles(user_id);
+CREATE INDEX IF NOT EXISTS idx_student_profiles_target_career ON student_profiles(target_career_id);
+
+CREATE TRIGGER update_student_profiles_timestamp
+BEFORE UPDATE ON student_profiles
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+-- -----------------------------------------------------------------------------
+-- 9. Recruiter Profiles Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS recruiter_profiles (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    company_id UUID REFERENCES companies(id) ON DELETE SET NULL,
+    designation VARCHAR(150),
+    department VARCHAR(150),
+    verification_status VARCHAR(50) NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_recruiter_profiles_user_id ON recruiter_profiles(user_id);
+CREATE INDEX IF NOT EXISTS idx_recruiter_profiles_company_id ON recruiter_profiles(company_id);
+
+CREATE TRIGGER update_recruiter_profiles_timestamp
+BEFORE UPDATE ON recruiter_profiles
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
