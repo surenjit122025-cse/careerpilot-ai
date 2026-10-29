@@ -13,6 +13,7 @@ import Onboarding from './pages/Onboarding';
 import ProfilePage from './pages/ProfilePage';
 import Dashboard from './pages/student/Dashboard';
 import Resume from './pages/student/Resume';
+import CareerRecommendations from './pages/student/CareerRecommendations';
 
 export default function App() {
   return (
@@ -115,16 +116,9 @@ export default function App() {
             <Route path="resume" element={<Resume />} />
 
             {/* 3. Career */}
-            <Route
-              path="careers"
-              element={
-                <PlaceholderPage
-                  title="Career Roles & Benchmarks"
-                  phase="Phase 2 Implemented / Phase 4 Visualizer"
-                  description="Explore canonical tech roles with demanded skills, salary ranges, and market demand index."
-                />
-              }
-            />
+            {/* 3. Career Recommendations & Skill-Gap Analysis (Phase 8) */}
+            <Route path="careers" element={<CareerRecommendations />} />
+            <Route path="career" element={<CareerRecommendations />} />
 
             {/* 4. Skills */}
             <Route

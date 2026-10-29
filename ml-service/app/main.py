@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import os
 from dotenv import load_dotenv
 from app.api.resume import router as resume_router
+from app.api.career import career_router
 
 # Load environment configuration
 load_dotenv()
@@ -36,8 +37,9 @@ def health_check():
         "version": "1.0.0"
     }
 
-# Mount AI Resume Analysis Router
+# Mount AI Routers
 app.include_router(resume_router)
+app.include_router(career_router, prefix="/ai/career", tags=["Career Recommendations"])
 
 if __name__ == "__main__":
     import uvicorn

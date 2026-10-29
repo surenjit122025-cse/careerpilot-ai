@@ -46,6 +46,8 @@ const inMemoryCompanies = [];
 const inMemoryPasswordResets = [];
 const inMemoryResumes = [];
 const inMemoryResumeAnalysis = [];
+const inMemoryCareerRecommendations = [];
+const inMemorySkillGaps = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -204,7 +206,7 @@ function executeFallbackQuery(text, params) {
   // 7. SELECT ... FROM student_profiles sp JOIN users u ... WHERE sp.user_id = $1
   if (normalized.includes('from student_profiles') && normalized.includes('where') && normalized.includes('user_id = $1')) {
     const userId = params[0];
-    let profile = inMemoryStudentProfiles.find(p => p.user_id === userId);
+    let profile = inMemoryStudentProfiles.find(p => p.user_id === userId || p.id === userId);
     if (!profile) {
       // Check if user exists as student, create default profile if missing
       const user = inMemoryUsers.find(u => u.id === userId && u.role === 'STUDENT');
@@ -251,7 +253,7 @@ function executeFallbackQuery(text, params) {
   // 8. UPDATE student_profiles SET ... WHERE user_id = $N
   if (normalized.startsWith('update student_profiles set')) {
     const userId = params[params.length - 1];
-    let profile = inMemoryStudentProfiles.find(p => p.user_id === userId);
+    let profile = inMemoryStudentProfiles.find(p => p.user_id === userId || p.id === userId);
     if (!profile) {
       return { rows: [], rowCount: 0 };
     }

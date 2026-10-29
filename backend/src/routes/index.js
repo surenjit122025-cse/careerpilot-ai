@@ -14,6 +14,7 @@ router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
 router.use('/profile', profileRoutes);
 router.use('/skills', skillRoutes);
+router.use('/career', careerRoutes);
 router.use('/careers', careerRoutes);
 router.use('/resume', resumeRoutes);
 
