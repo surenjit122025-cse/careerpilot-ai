@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { config } from './env.js';
 import { logger } from '../utils/logger.js';
-import { SEED_SKILLS, SEED_CAREER_ROLES, SEED_ROLE_SKILLS } from './seedData.js';
+import { SEED_SKILLS, SEED_CAREER_ROLES, SEED_ROLE_SKILLS, SEED_SKILL_PREREQUISITES } from './seedData.js';
 
 let isPostgresConnected = false;
 let hasLoggedFallback = false;
@@ -659,6 +659,144 @@ function executeFallbackQuery(text, params) {
       return { rows: [removed], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
+  }
+
+
+  // 34. INSERT INTO career_recommendations
+  if (normalized.startsWith('insert into career_recommendations')) {
+    const rec = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      career_role_id: params[1],
+      match_score: parseFloat(params[2]),
+      matching_skills: typeof params[3] === 'string' ? JSON.parse(params[3]) : (params[3] || []),
+      missing_skills: typeof params[4] === 'string' ? JSON.parse(params[4]) : (params[4] || []),
+      why_fits: params[5] || '',
+      recommended_next_step: params[6] || '',
+      score_breakdown: typeof params[7] === 'string' ? JSON.parse(params[7]) : (params[7] || {}),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const existIdx = inMemoryCareerRecommendations.findIndex(
+      r => r.student_profile_id === rec.student_profile_id && r.career_role_id === rec.career_role_id
+    );
+    if (existIdx !== -1) {
+      inMemoryCareerRecommendations[existIdx] = { ...inMemoryCareerRecommendations[existIdx], ...rec, id: inMemoryCareerRecommendations[existIdx].id };
+      return { rows: [inMemoryCareerRecommendations[existIdx]] };
+    }
+    inMemoryCareerRecommendations.push(rec);
+    return { rows: [{ ...rec }] };
+  }
+
+  // 35. SELECT ... FROM career_recommendations
+  if (normalized.includes('from career_recommendations') && normalized.includes('student_profile_id = $1')) {
+    const profileId = params[0];
+    const roleId = params[1];
+    let recs = inMemoryCareerRecommendations.filter(r => r.student_profile_id === profileId && (!roleId || r.career_role_id === roleId));
+    recs.sort((a, b) => b.match_score - a.match_score);
+    const enriched = recs.map(r => {
+      const role = SEED_CAREER_ROLES.find(cr => cr.id === r.career_role_id) || {};
+      return {
+        ...r,
+        title: role.title || '',
+        slug: role.slug || '',
+        domain: role.domain || '',
+        description: role.description || '',
+        salary_min: role.salary_min || 0,
+        salary_max: role.salary_max || 0,
+        market_demand_index: role.market_demand_index || 0.85,
+      };
+    });
+    return { rows: enriched };
+  }
+
+  // 36. DELETE FROM career_recommendations
+  if (normalized.startsWith('delete from career_recommendations')) {
+    const profileId = params[0];
+    const initialLen = inMemoryCareerRecommendations.length;
+    for (let i = inMemoryCareerRecommendations.length - 1; i >= 0; i--) {
+      if (inMemoryCareerRecommendations[i].student_profile_id === profileId) {
+        inMemoryCareerRecommendations.splice(i, 1);
+      }
+    }
+    return { rowCount: initialLen - inMemoryCareerRecommendations.length };
+  }
+
+  // 37. INSERT INTO skill_gaps
+  if (normalized.startsWith('insert into skill_gaps')) {
+    const gap = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      career_role_id: params[1],
+      skill_id: params[2],
+      current_proficiency: params[3] || 'None',
+      required_proficiency: params[4] || 'Intermediate',
+      importance: params[5] || 'Critical',
+      gap_severity: params[6] || 'Critical',
+      is_missing: params[7] !== undefined ? Boolean(params[7]) : true,
+      recommended_priority: parseInt(params[8], 10) || 1,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const existIdx = inMemorySkillGaps.findIndex(
+      g => g.student_profile_id === gap.student_profile_id &&
+           g.career_role_id === gap.career_role_id &&
+           g.skill_id === gap.skill_id
+    );
+    if (existIdx !== -1) {
+      inMemorySkillGaps[existIdx] = { ...inMemorySkillGaps[existIdx], ...gap, id: inMemorySkillGaps[existIdx].id };
+      return { rows: [inMemorySkillGaps[existIdx]] };
+    }
+    inMemorySkillGaps.push(gap);
+    return { rows: [{ ...gap }] };
+  }
+
+  // 38. SELECT ... FROM skill_gaps
+  if (normalized.includes('from skill_gaps') && normalized.includes('student_profile_id = $1')) {
+    const profileId = params[0];
+    const roleId = params[1];
+    let gaps = inMemorySkillGaps.filter(g => g.student_profile_id === profileId && (!roleId || g.career_role_id === roleId));
+    gaps.sort((a, b) => a.recommended_priority - b.recommended_priority);
+    const enriched = gaps.map(g => {
+      const skill = SEED_SKILLS.find(s => s.id === g.skill_id) || {};
+      return {
+        ...g,
+        skill_name: skill.name || '',
+        skill_category: skill.category || '',
+      };
+    });
+    return { rows: enriched };
+  }
+
+  // 39. DELETE FROM skill_gaps
+  if (normalized.startsWith('delete from skill_gaps')) {
+    const profileId = params[0];
+    const roleId = params[1];
+    const initialLen = inMemorySkillGaps.length;
+    for (let i = inMemorySkillGaps.length - 1; i >= 0; i--) {
+      if (inMemorySkillGaps[i].student_profile_id === profileId && (!roleId || inMemorySkillGaps[i].career_role_id === roleId)) {
+        inMemorySkillGaps.splice(i, 1);
+      }
+    }
+    return { rowCount: initialLen - inMemorySkillGaps.length };
+  }
+
+  // 40. SELECT ... FROM skill_prerequisites
+  if (normalized.includes('from skill_prerequisites')) {
+    const list = (SEED_SKILL_PREREQUISITES || []).map(p => {
+      const s1 = SEED_SKILLS.find(s => s.name === p.skill_name) || {};
+      const s2 = SEED_SKILLS.find(s => s.name === p.prerequisite_name) || {};
+      return {
+        id: crypto.randomUUID(),
+        skill_id: s1.id || '',
+        skill_name: p.skill_name,
+        prerequisite_skill_id: s2.id || '',
+        prerequisite_name: p.prerequisite_name,
+        relationship_type: p.relationship_type,
+        description: p.description,
+      };
+    });
+    return { rows: list };
   }
 
   return { rows: [] };

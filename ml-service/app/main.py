@@ -4,6 +4,7 @@ import os
 from dotenv import load_dotenv
 from app.api.resume import router as resume_router
 from app.api.career import career_router
+from app.api.skills import skills_router
 
 # Load environment configuration
 load_dotenv()
@@ -40,6 +41,7 @@ def health_check():
 # Mount AI Routers
 app.include_router(resume_router)
 app.include_router(career_router, prefix="/ai/career", tags=["Career Recommendations"])
+app.include_router(skills_router, prefix="/ai/skills", tags=["Skill Gap Analysis & Graph"])
 
 if __name__ == "__main__":
     import uvicorn

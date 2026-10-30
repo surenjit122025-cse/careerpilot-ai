@@ -336,3 +336,20 @@ CREATE TRIGGER update_skill_gaps_timestamp
 BEFORE UPDATE ON skill_gaps
 FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
+
+
+-- -----------------------------------------------------------------------------
+-- 16. Skill Prerequisites Hierarchy Table
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS skill_prerequisites (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    skill_id UUID NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    prerequisite_skill_id UUID NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    relationship_type VARCHAR(50) NOT NULL DEFAULT 'strictly_required' CHECK (relationship_type IN ('strictly_required', 'recommended', 'foundational')),
+    description TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT unique_skill_prerequisite UNIQUE (skill_id, prerequisite_skill_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_skill_prereq_skill ON skill_prerequisites(skill_id);
+CREATE INDEX IF NOT EXISTS idx_skill_prereq_target ON skill_prerequisites(prerequisite_skill_id);

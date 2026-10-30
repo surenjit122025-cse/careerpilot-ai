@@ -14,6 +14,7 @@ import ProfilePage from './pages/ProfilePage';
 import Dashboard from './pages/student/Dashboard';
 import Resume from './pages/student/Resume';
 import CareerRecommendations from './pages/student/CareerRecommendations';
+import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
 
 export default function App() {
   return (
@@ -120,17 +121,8 @@ export default function App() {
             <Route path="careers" element={<CareerRecommendations />} />
             <Route path="career" element={<CareerRecommendations />} />
 
-            {/* 4. Skills */}
-            <Route
-              path="skills"
-              element={
-                <PlaceholderPage
-                  title="Skills Taxonomy Catalog"
-                  phase="Phase 2 Implemented / Phase 4 Visualizer"
-                  description="Search through canonical technical skills categorized by language, framework, cloud, and AI."
-                />
-              }
-            />
+            {/* 4. Skills (Phase 9 Skill Gap Analysis Engine) */}
+            <Route path="skills" element={<SkillGapAnalysis />} />
 
             {/* 5. Roadmap */}
             <Route

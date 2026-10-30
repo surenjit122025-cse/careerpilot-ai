@@ -1,6 +1,11 @@
 import { query } from '../config/db.js';
 import { sendSuccess } from '../utils/response.js';
+import { computeSkillGaps, computeSkillGraph } from '../services/skillGapService.js';
 
+/**
+ * GET /api/skills
+ * Retrieves paginated catalog of all platform skills
+ */
 export const getSkills = async (req, res, next) => {
   try {
     const { page, limit, offset } = req.pagination;
@@ -46,6 +51,40 @@ export const getSkills = async (req, res, next) => {
         totalPages: Math.ceil(total / limit) || 1,
       },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/skills/gaps
+ * Computes deep skill gap analysis comparing student's profile vs target career requirements
+ */
+export const getSkillGaps = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const requestedRoleId = req.query.career_role_id || null;
+
+    const gapAnalysis = await computeSkillGaps(userId, requestedRoleId);
+
+    return sendSuccess(res, 'Skill gap analysis computed successfully', gapAnalysis);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/skills/graph
+ * Computes 4-tier interactive skill graph DAG: Career -> Core -> Advanced -> Prerequisites
+ */
+export const getSkillGraph = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const requestedRoleId = req.query.career_role_id || null;
+
+    const skillGraph = await computeSkillGraph(userId, requestedRoleId);
+
+    return sendSuccess(res, 'Skill graph computed successfully', skillGraph);
   } catch (error) {
     next(error);
   }
