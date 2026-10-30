@@ -53,6 +53,7 @@ const inMemoryRoadmapItems = [];
 const inMemorySkillAssessments = [];
 const inMemoryAssessmentQuestions = [];
 const inMemoryAssessmentAnswers = [];
+const inMemoryProjects = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -1096,6 +1097,88 @@ function executeFallbackQuery(text, params) {
       return { rows: list.map(a => ({ ...a })) };
     }
     return { rows: inMemoryAssessmentAnswers.map(a => ({ ...a })) };
+  }
+
+  // --- PROJECTS (Phase 12) ---
+
+  // 53. INSERT INTO projects
+  if (normalized.startsWith('insert into projects')) {
+    const safeParse = (val, def) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const proj = {
+      id: params[0] || crypto.randomUUID(),
+      student_profile_id: params[1],
+      title: params[2],
+      problem_statement: params[3],
+      difficulty: params[4] || 'Intermediate',
+      skills_learned: safeParse(params[5], []),
+      technology_stack: safeParse(params[6], []),
+      milestones: safeParse(params[7], []),
+      expected_outcome: params[8] || '',
+      career_relevance: safeParse(params[9], {}),
+      career_role_title: params[10] || '',
+      match_score: parseFloat(params[11] || 85.0),
+      bridges_gaps: safeParse(params[12], []),
+      status: params[13] || 'RECOMMENDED',
+      github_url: params[14] || null,
+      live_demo_url: params[15] || null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryProjects.push(proj);
+    return { rows: [{ ...proj }] };
+  }
+
+  // 54. SELECT ... FROM projects
+  if (normalized.includes('from projects')) {
+    if (normalized.includes('where id = $1 and student_profile_id = $2')) {
+      const found = inMemoryProjects.find(p => p.id === params[0] && p.student_profile_id === params[1]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryProjects.find(p => p.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('student_profile_id = $1')) {
+      const list = inMemoryProjects
+        .filter(p => p.student_profile_id === params[0])
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      return { rows: list.map(p => ({ ...p })) };
+    }
+    return { rows: inMemoryProjects.map(p => ({ ...p })) };
+  }
+
+  // 55. UPDATE projects
+  if (normalized.startsWith('update projects')) {
+    const id = params[params.length - 1];
+    const proj = inMemoryProjects.find(p => p.id === id);
+    if (proj) {
+      if (normalized.includes('status = $1')) {
+        proj.status = params[0] || proj.status;
+        if (params[1] !== undefined) proj.github_url = params[1];
+        if (params[2] !== undefined) proj.live_demo_url = params[2];
+      }
+      proj.updated_at = new Date().toISOString();
+      return { rows: [{ ...proj }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 56. DELETE FROM projects WHERE student_profile_id = $1
+  if (normalized.startsWith('delete from projects')) {
+    const profileId = params[0];
+    const initialLen = inMemoryProjects.length;
+    for (let i = inMemoryProjects.length - 1; i >= 0; i--) {
+      if (inMemoryProjects[i].student_profile_id === profileId) {
+        inMemoryProjects.splice(i, 1);
+      }
+    }
+    return { rowCount: initialLen - inMemoryProjects.length };
   }
 
   return { rows: [] };

@@ -17,6 +17,7 @@ import CareerRecommendations from './pages/student/CareerRecommendations';
 import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
 import Roadmap from './pages/student/Roadmap';
 import Assessments from './pages/student/Assessments';
+import Projects from './pages/student/Projects';
 
 export default function App() {
   return (
@@ -132,17 +133,9 @@ export default function App() {
             <Route path="assessments" element={<Assessments />} />
             <Route path="assessment" element={<Assessments />} />
 
-            {/* 7. Projects */}
-            <Route
-              path="projects"
-              element={
-                <PlaceholderPage
-                  title="Recommended Project Blueprints"
-                  phase="Phase 7 (Projects)"
-                  description="Curated project blueprints designed to demonstrate mastery of demanded industry skills."
-                />
-              }
-            />
+            {/* 7. Projects (Phase 12 AI Project Recommendation Engine) */}
+            <Route path="projects" element={<Projects />} />
+            <Route path="project" element={<Projects />} />
 
             {/* 8. Jobs */}
             <Route
