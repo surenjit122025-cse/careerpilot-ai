@@ -19,6 +19,7 @@ import Roadmap from './pages/student/Roadmap';
 import Assessments from './pages/student/Assessments';
 import Projects from './pages/student/Projects';
 import Jobs from './pages/student/Jobs';
+import Applications from './pages/student/Applications';
 
 export default function App() {
   return (
