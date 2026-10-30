@@ -662,3 +662,34 @@ CREATE TRIGGER update_mock_interviews_timestamp
 BEFORE UPDATE ON mock_interviews
 FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
+
+
+-- ============================================================================
+-- 23. PERSONALIZED AI CAREER ASSISTANT (Phase 16)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS ai_conversations (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    student_profile_id UUID NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL DEFAULT 'Career Advisory Chat',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    conversation_id UUID NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+    sender VARCHAR(20) NOT NULL CHECK (sender IN ('user', 'assistant', 'system')),
+    message TEXT NOT NULL,
+    metadata JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_conversations_student ON ai_conversations(student_profile_id);
+CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation ON ai_messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_ai_messages_created_at ON ai_messages(created_at);
+
+CREATE TRIGGER update_ai_conversations_timestamp
+BEFORE UPDATE ON ai_conversations
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();

@@ -21,6 +21,7 @@ import Projects from './pages/student/Projects';
 import Jobs from './pages/student/Jobs';
 import Applications from './pages/student/Applications';
 import Interviews from './pages/student/Interviews';
+import Assistant from './pages/student/Assistant';
 
 export default function App() {
   return (
@@ -152,17 +153,9 @@ export default function App() {
             <Route path="interviews" element={<Interviews />} />
             <Route path="interview" element={<Interviews />} />
 
-            {/* 11. AI Assistant */}
-            <Route
-              path="assistant"
-              element={
-                <PlaceholderPage
-                  title="AI Career Assistant"
-                  phase="Phase 16 (Career Mentor)"
-                  description="Interactive conversational mentor for career strategy and interview prep."
-                />
-              }
-            />
+            {/* 11. AI Assistant (Phase 16 Personalized AI Career Assistant) */}
+            <Route path="assistant" element={<Assistant />} />
+            <Route path="ai-assistant" element={<Assistant />} />
 
             {/* 12. Analytics */}
             <Route

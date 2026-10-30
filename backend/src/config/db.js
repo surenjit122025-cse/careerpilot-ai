@@ -70,6 +70,8 @@ const inMemoryJobSkills = [];
 const inMemoryJobApplications = [];
 const inMemoryMockInterviews = [];
 const inMemoryInterviewQARecords = [];
+const inMemoryAIConversations = [];
+const inMemoryAIMessages = [];
 SEED_JOBS.forEach((j) => {
   (j.skills || []).forEach((s, idx) => {
     inMemoryJobSkills.push({
@@ -1581,8 +1583,121 @@ function executeFallbackQuery(text, params) {
     return { rowCount: 0 };
   }
 
+    // 74. INSERT INTO ai_conversations
+  if (normalized.startsWith('insert into ai_conversations')) {
+    const newConv = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      title: params[1] || 'Career Advisory Chat',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryAIConversations.unshift(newConv);
+    return { rows: [{ ...newConv }] };
+  }
+
+  // 75. SELECT ... FROM ai_conversations
+  if (normalized.includes('from ai_conversations') && !normalized.startsWith('delete')) {
+    if (normalized.includes('where id = $1 and student_profile_id = $2')) {
+      const found = inMemoryAIConversations.find(c => c.id === params[0] && c.student_profile_id === params[1]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryAIConversations.find(c => c.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('student_profile_id = $1')) {
+      const matched = inMemoryAIConversations
+        .filter(c => c.student_profile_id === params[0])
+        .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+      return { rows: matched.map(c => ({ ...c })) };
+    }
+    return { rows: inMemoryAIConversations.map(c => ({ ...c })) };
+  }
+
+  // 76. UPDATE ai_conversations
+  if (normalized.startsWith('update ai_conversations')) {
+    const id = normalized.includes('student_profile_id')
+      ? params[params.length - 2]
+      : params[params.length - 1];
+    const conv = inMemoryAIConversations.find(c => c.id === id);
+    if (!conv) return { rows: [], rowCount: 0 };
+
+    if (normalized.includes('title = $1')) {
+      conv.title = params[0] || conv.title;
+    }
+    conv.updated_at = new Date().toISOString();
+    return { rows: [{ ...conv }], rowCount: 1 };
+  }
+
+  // 77. DELETE FROM ai_conversations
+  if (normalized.startsWith('delete from ai_conversations')) {
+    const id = params[0];
+    const profileId = params[1];
+    const idx = inMemoryAIConversations.findIndex(c => c.id === id && (!profileId || c.student_profile_id === profileId));
+    if (idx !== -1) {
+      inMemoryAIConversations.splice(idx, 1);
+      for (let i = inMemoryAIMessages.length - 1; i >= 0; i--) {
+        if (inMemoryAIMessages[i].conversation_id === id) {
+          inMemoryAIMessages.splice(i, 1);
+        }
+      }
+      return { rowCount: 1 };
+    }
+    return { rowCount: 0 };
+  }
+
+  // 78. INSERT INTO ai_messages
+  if (normalized.startsWith('insert into ai_messages')) {
+    const safeParse = (val, def = {}) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const newMsg = {
+      id: crypto.randomUUID(),
+      conversation_id: params[0],
+      sender: params[1],
+      message: params[2],
+      metadata: safeParse(params[3], {}),
+      created_at: new Date().toISOString(),
+    };
+    inMemoryAIMessages.push(newMsg);
+
+    const conv = inMemoryAIConversations.find(c => c.id === newMsg.conversation_id);
+    if (conv) conv.updated_at = new Date().toISOString();
+
+    return { rows: [{ ...newMsg }] };
+  }
+
+  // 79. SELECT ... FROM ai_messages
+  if (normalized.includes('from ai_messages') && !normalized.startsWith('delete')) {
+    if (normalized.includes('conversation_id = $1')) {
+      const msgs = inMemoryAIMessages
+        .filter(m => m.conversation_id === params[0])
+        .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+      return { rows: msgs.map(m => ({ ...m })) };
+    }
+    return { rows: inMemoryAIMessages.map(m => ({ ...m })) };
+  }
+
+  // 80. DELETE FROM ai_messages
+  if (normalized.startsWith('delete from ai_messages')) {
+    const convId = params[0];
+    const initial = inMemoryAIMessages.length;
+    for (let i = inMemoryAIMessages.length - 1; i >= 0; i--) {
+      if (inMemoryAIMessages[i].conversation_id === convId) {
+        inMemoryAIMessages.splice(i, 1);
+      }
+    }
+    return { rowCount: initial - inMemoryAIMessages.length };
+  }
+
   return { rows: [] };
 }
+
 
 export function getDatabaseStatus() {
   return {
