@@ -15,6 +15,7 @@ import Dashboard from './pages/student/Dashboard';
 import Resume from './pages/student/Resume';
 import CareerRecommendations from './pages/student/CareerRecommendations';
 import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
+import Roadmap from './pages/student/Roadmap';
 
 export default function App() {
   return (
@@ -124,17 +125,8 @@ export default function App() {
             {/* 4. Skills (Phase 9 Skill Gap Analysis Engine) */}
             <Route path="skills" element={<SkillGapAnalysis />} />
 
-            {/* 5. Roadmap */}
-            <Route
-              path="roadmap"
-              element={
-                <PlaceholderPage
-                  title="Personalized Learning Roadmap"
-                  phase="Phase 7 (Roadmap Engine)"
-                  description="LLM-generated step-by-step milestones to close your identified skill gaps."
-                />
-              }
-            />
+            {/* 5. Roadmap (Phase 10 Personalized Learning Roadmap) */}
+            <Route path="roadmap" element={<Roadmap />} />
 
             {/* 6. Projects */}
             <Route

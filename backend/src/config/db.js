@@ -48,6 +48,8 @@ const inMemoryResumes = [];
 const inMemoryResumeAnalysis = [];
 const inMemoryCareerRecommendations = [];
 const inMemorySkillGaps = [];
+const inMemoryLearningRoadmaps = [];
+const inMemoryRoadmapItems = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -797,6 +799,170 @@ function executeFallbackQuery(text, params) {
       };
     });
     return { rows: list };
+  }
+
+
+  // 41. INSERT INTO learning_roadmaps
+  if (normalized.startsWith('insert into learning_roadmaps')) {
+    const roadmap = {
+      id: params[0] || crypto.randomUUID(),
+      student_profile_id: params[1],
+      career_role_id: params[2],
+      title: params[3],
+      description: params[4] || '',
+      target_role_title: params[5] || '',
+      target_role_domain: params[6] || '',
+      total_items: parseInt(params[7], 10) || 0,
+      completed_items: parseInt(params[8], 10) || 0,
+      in_progress_items: parseInt(params[9], 10) || 0,
+      total_estimated_hours: parseInt(params[10], 10) || 0,
+      completed_hours: parseInt(params[11], 10) || 0,
+      progress_percentage: parseFloat(params[12]) || 0.0,
+      career_readiness_score: parseFloat(params[13]) || 0.0,
+      status: params[14] || 'ACTIVE',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryLearningRoadmaps.push(roadmap);
+    return { rows: [{ ...roadmap }] };
+  }
+
+  // 42. SELECT ... FROM learning_roadmaps
+  if (normalized.includes('from learning_roadmaps')) {
+    // If querying by id:
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryLearningRoadmaps.find(r => r.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    // If querying active roadmap by student_profile_id:
+    if (normalized.includes('student_profile_id = $1')) {
+      const profileId = params[0];
+      const active = inMemoryLearningRoadmaps
+        .filter(r => r.student_profile_id === profileId && r.status === 'ACTIVE')
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+      return { rows: active ? [{ ...active }] : [] };
+    }
+    return { rows: [...inMemoryLearningRoadmaps] };
+  }
+
+  // 43. UPDATE learning_roadmaps
+  if (normalized.startsWith('update learning_roadmaps')) {
+    // Check if archiving by student_profile_id:
+    if (normalized.includes('set status = $1') && normalized.includes('where student_profile_id = $2')) {
+      const status = params[0];
+      const profileId = params[1];
+      let count = 0;
+      for (const r of inMemoryLearningRoadmaps) {
+        if (r.student_profile_id === profileId) {
+          r.status = status;
+          r.updated_at = new Date().toISOString();
+          count++;
+        }
+      }
+      return { rowCount: count, rows: [] };
+    }
+    // Update roadmap progress metrics by id:
+    // SET completed_items = $1, in_progress_items = $2, completed_hours = $3, progress_percentage = $4, career_readiness_score = $5, status = $6 ... WHERE id = $7
+    const id = params[params.length - 1];
+    const r = inMemoryLearningRoadmaps.find(item => item.id === id);
+    if (r) {
+      if (params.length >= 7) {
+        r.completed_items = parseInt(params[0], 10);
+        r.in_progress_items = parseInt(params[1], 10);
+        r.completed_hours = parseInt(params[2], 10);
+        r.progress_percentage = parseFloat(params[3]);
+        r.career_readiness_score = parseFloat(params[4]);
+        r.status = params[5] || r.status;
+      }
+      r.updated_at = new Date().toISOString();
+      return { rows: [{ ...r }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 44. INSERT INTO roadmap_items
+  if (normalized.startsWith('insert into roadmap_items')) {
+    const safeParse = (val, def) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const item = {
+      id: params[0] || crypto.randomUUID(),
+      roadmap_id: params[1],
+      skill_id: params[2],
+      phase_number: parseInt(params[3], 10) || 1,
+      title: params[4],
+      skill_name: params[5],
+      category: params[6] || 'Core',
+      description: params[7] || '',
+      prerequisites: safeParse(params[8], []),
+      difficulty: params[9] || 'Intermediate',
+      estimated_hours: parseInt(params[10], 10) || 20,
+      learning_objectives: safeParse(params[11], []),
+      practice_task: params[12] || '',
+      assessment: safeParse(params[13], {}),
+      project: safeParse(params[14], {}),
+      status: params[15] || 'NOT_STARTED',
+      started_at: params[16] || null,
+      completed_at: params[17] || null,
+      notes: params[18] || '',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryRoadmapItems.push(item);
+    return { rows: [{ ...item }] };
+  }
+
+  // 45. SELECT ... FROM roadmap_items
+  if (normalized.includes('from roadmap_items')) {
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryRoadmapItems.find(i => i.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('roadmap_id = $1')) {
+      const rId = params[0];
+      const items = inMemoryRoadmapItems
+        .filter(i => i.roadmap_id === rId)
+        .sort((a, b) => a.phase_number - b.phase_number);
+      return { rows: items.map(i => ({ ...i })) };
+    }
+    return { rows: inMemoryRoadmapItems.map(i => ({ ...i })) };
+  }
+
+  // 46. UPDATE roadmap_items
+  if (normalized.startsWith('update roadmap_items')) {
+    // SET status = $1, started_at = $2, completed_at = $3, notes = $4, updated_at = CURRENT_TIMESTAMP WHERE id = $5
+    const status = params[0];
+    const startedAt = params[1];
+    const completedAt = params[2];
+    const notes = params[3];
+    const id = params[4] || params[params.length - 1];
+
+    const item = inMemoryRoadmapItems.find(i => i.id === id);
+    if (item) {
+      item.status = status || item.status;
+      if (startedAt !== undefined) item.started_at = startedAt;
+      if (completedAt !== undefined) item.completed_at = completedAt;
+      if (notes !== undefined) item.notes = notes;
+      item.updated_at = new Date().toISOString();
+      return { rows: [{ ...item }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 47. DELETE FROM roadmap_items
+  if (normalized.startsWith('delete from roadmap_items')) {
+    const roadmapId = params[0];
+    const initialLen = inMemoryRoadmapItems.length;
+    for (let i = inMemoryRoadmapItems.length - 1; i >= 0; i--) {
+      if (inMemoryRoadmapItems[i].roadmap_id === roadmapId) {
+        inMemoryRoadmapItems.splice(i, 1);
+      }
+    }
+    return { rowCount: initialLen - inMemoryRoadmapItems.length };
   }
 
   return { rows: [] };

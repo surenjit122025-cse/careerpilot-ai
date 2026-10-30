@@ -1,14 +1,18 @@
-import express from 'express';
-import { generateRoadmap, getRoadmap, updateRoadmapItemStatus } from '../controllers/roadmap.controller.js';
+import { Router } from 'express';
+import {
+  generateRoadmap,
+  getActiveRoadmap,
+  getRoadmapById,
+  updateRoadmapItemStatus,
+} from '../controllers/roadmap.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 
-const router = express.Router();
+const router = Router();
 
-router.use(authenticate);
-router.use(authorize('student'));
-
-router.post('/generate', generateRoadmap);
-router.get('/', getRoadmap);
-router.put('/items/:id', updateRoadmapItemStatus);
+// Guarded routes for authenticated students
+router.post('/generate', authenticate, authorize('STUDENT'), generateRoadmap);
+router.get('/', authenticate, authorize('STUDENT'), getActiveRoadmap);
+router.get('/:id', authenticate, authorize('STUDENT'), getRoadmapById);
+router.put('/items/:id', authenticate, authorize('STUDENT'), updateRoadmapItemStatus);
 
 export default router;
