@@ -668,7 +668,7 @@ export async function createJob(recruiterUserId, jobData) {
   return createdJob;
 }
 
-function formatJobRow(row) {
+export function formatJobRow(row) {
   const safeParse = (val, def = []) => {
     if (!val) return def;
     if (typeof val === 'string') {

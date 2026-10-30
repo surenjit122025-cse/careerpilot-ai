@@ -44,6 +44,20 @@ const inMemoryStudentProfiles = [];
 const inMemoryStudentSkills = [];
 const inMemoryRecruiterProfiles = [];
 const inMemoryCompanies = [];
+if (inMemoryCompanies.length === 0) {
+  inMemoryCompanies.push({
+    id: 'c1111111-1111-1111-1111-111111111111',
+    name: 'Tech Innovators Inc.',
+    industry: 'Enterprise Software & AI',
+    website: 'https://techinnovators.example.com',
+    logo_url: 'https://images.unsplash.com/photo-1549923746-c502d488b3ea?w=128&auto=format&fit=crop&q=80',
+    description: 'Pioneering intelligent workflow infrastructure for modern engineering organizations.',
+    company_size: '250-500 employees',
+    location: 'San Francisco, CA & Remote',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+}
 const inMemoryPasswordResets = [];
 const inMemoryResumes = [];
 const inMemoryResumeAnalysis = [];
@@ -240,7 +254,29 @@ function executeFallbackQuery(text, params) {
     return { rows: [{ ...newProfile }] };
   }
 
-  // 7. SELECT ... FROM student_profiles sp JOIN users u ... WHERE sp.user_id = $1
+  // 7. SELECT ... FROM student_profiles
+  if (normalized.includes('from student_profiles') && !normalized.startsWith('delete') && !normalized.startsWith('update')) {
+    if (normalized.includes('where id = $1') || normalized.includes('where sp.id = $1')) {
+      const found = inMemoryStudentProfiles.find(p => p.id === params[0]);
+      if (found) {
+        const u = inMemoryUsers.find(user => user.id === found.user_id);
+        return { rows: [{ ...found, email: u?.email || '', full_name: u?.full_name || found.full_name }] };
+      }
+      return { rows: [] };
+    }
+    if (!normalized.includes('where') || (!normalized.includes('user_id') && !normalized.includes('id ='))) {
+      const rows = inMemoryStudentProfiles.map(p => {
+        const u = inMemoryUsers.find(user => user.id === p.user_id);
+        return {
+          ...p,
+          email: u?.email || '',
+          full_name: u?.full_name || p.full_name,
+        };
+      });
+      return { rows };
+    }
+    // Continue with user_id = $1 below
+  }
   if (normalized.includes('from student_profiles') && normalized.includes('where') && normalized.includes('user_id = $1')) {
     const userId = params[0];
     let profile = inMemoryStudentProfiles.find(p => p.user_id === userId || p.id === userId);
@@ -328,10 +364,98 @@ function executeFallbackQuery(text, params) {
     };
   }
 
-  // 9. SELECT ... FROM recruiter_profiles WHERE user_id = $1
-  if (normalized.includes('from recruiter_profiles') && normalized.includes('user_id = $1')) {
-    const profile = inMemoryRecruiterProfiles.find(p => p.user_id === params[0]);
-    return { rows: profile ? [{ ...profile }] : [] };
+  // 9. SELECT ... FROM recruiter_profiles
+  if (normalized.includes('from recruiter_profiles')) {
+    if (normalized.includes('where id = $1')) {
+      const profile = inMemoryRecruiterProfiles.find(p => p.id === params[0]);
+      return { rows: profile ? [{ ...profile }] : [] };
+    }
+    const userId = params[0];
+    let profile = inMemoryRecruiterProfiles.find(p => p.user_id === userId);
+    if (!profile) {
+      profile = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        company_id: inMemoryCompanies[0]?.id || 'c1111111-1111-1111-1111-111111111111',
+        designation: 'Technical Talent Partner',
+        department: 'Engineering Hiring',
+        verification_status: 'verified',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      inMemoryRecruiterProfiles.push(profile);
+    }
+    return { rows: [{ ...profile }] };
+  }
+
+  // UPDATE recruiter_profiles
+  if (normalized.startsWith('update recruiter_profiles')) {
+    const id = params[params.length - 1];
+    let profile = inMemoryRecruiterProfiles.find(p => p.id === id || p.user_id === id);
+    if (!profile) return { rows: [], rowCount: 0 };
+    const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
+    const clauses = setPart.split(',').map(c => c.trim());
+    clauses.forEach((clause) => {
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      if (match) {
+        const col = match[1];
+        const pIndex = parseInt(match[2], 10) - 1;
+        profile[col] = params[pIndex];
+      }
+    });
+    profile.updated_at = new Date().toISOString();
+    return { rows: [{ ...profile }], rowCount: 1 };
+  }
+
+  // Companies Handlers
+  if (normalized.startsWith('insert into companies')) {
+    const company = {
+      id: crypto.randomUUID(),
+      name: params[0],
+      industry: params[1] || 'Technology',
+      website: params[2] || '',
+      logo_url: params[3] || '',
+      description: params[4] || '',
+      company_size: params[5] || '100-500 employees',
+      location: params[6] || 'San Francisco, CA',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryCompanies.push(company);
+    return { rows: [{ ...company }] };
+  }
+
+  if (normalized.includes('from companies') && !normalized.startsWith('delete') && !normalized.startsWith('update')) {
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryCompanies.find(c => c.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('where name = $1')) {
+      const found = inMemoryCompanies.find(c => c.name.toLowerCase() === (params[0] || '').toLowerCase());
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    return { rows: inMemoryCompanies.map(c => ({ ...c })) };
+  }
+
+  if (normalized.startsWith('update companies')) {
+    const id = params[params.length - 1];
+    let company = inMemoryCompanies.find(c => c.id === id);
+    if (!company) {
+      if (inMemoryCompanies.length > 0) company = inMemoryCompanies[0];
+      else return { rows: [], rowCount: 0 };
+    }
+    const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
+    const clauses = setPart.split(',').map(c => c.trim());
+    clauses.forEach((clause) => {
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      if (match) {
+        const col = match[1];
+        const pIndex = parseInt(match[2], 10) - 1;
+        company[col] = params[pIndex];
+      }
+    });
+    company.updated_at = new Date().toISOString();
+    return { rows: [{ ...company }], rowCount: 1 };
   }
 
   // 10. INSERT INTO password_resets (email, token, expires_at)
@@ -1268,10 +1392,16 @@ function executeFallbackQuery(text, params) {
   }
 
   // 59. SELECT ... FROM jobs
-  if (normalized.includes('from jobs')) {
+  if (normalized.includes('from jobs') && !normalized.startsWith('delete')) {
     if (normalized.includes('where id = $1') || normalized.includes('where j.id = $1')) {
       const found = inMemoryJobs.find(j => j.id === params[0]);
       return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('recruiter_profile_id = $1') || normalized.includes('company_name = $2')) {
+      const recId = params[0];
+      const compName = params[1] || '';
+      const matched = inMemoryJobs.filter(j => j.recruiter_profile_id === recId || (compName && j.company_name?.toLowerCase() === compName.toLowerCase()));
+      return { rows: matched.map(j => ({ ...j })) };
     }
     if (normalized.includes('where status = $1')) {
       const matched = inMemoryJobs.filter(j => j.status === params[0]);
@@ -1281,7 +1411,7 @@ function executeFallbackQuery(text, params) {
   }
 
   // 60. SELECT ... FROM job_skills
-  if (normalized.includes('from job_skills')) {
+  if (normalized.includes('from job_skills') && !normalized.startsWith('delete')) {
     if (normalized.includes('where job_id = $1') || normalized.includes('where js.job_id = $1')) {
       const matched = inMemoryJobSkills.filter(js => js.job_id === params[0]);
       return { rows: matched.map(js => ({ ...js })) };
@@ -1298,11 +1428,28 @@ function executeFallbackQuery(text, params) {
   if (normalized.startsWith('update jobs')) {
     const id = params[params.length - 1];
     const job = inMemoryJobs.find(j => j.id === id);
-    if (job) {
-      job.updated_at = new Date().toISOString();
-      return { rows: [{ ...job }], rowCount: 1 };
-    }
-    return { rows: [], rowCount: 0 };
+    if (!job) return { rows: [], rowCount: 0 };
+
+    const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
+    const clauses = setPart.split(',').map(c => c.trim());
+
+    clauses.forEach((clause) => {
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      if (match) {
+        const col = match[1];
+        const pIndex = parseInt(match[2], 10) - 1;
+        let val = params[pIndex];
+        if (col === 'salary_min' || col === 'salary_max') val = parseFloat(val);
+        if (col === 'min_experience_years') val = parseInt(val, 10);
+        if (['responsibilities', 'requirements', 'benefits'].includes(col) && typeof val === 'string') {
+          try { val = JSON.parse(val); } catch { val = []; }
+        }
+        job[col] = val;
+      }
+    });
+
+    job.updated_at = new Date().toISOString();
+    return { rows: [{ ...job }], rowCount: 1 };
   }
 
   // 62. DELETE FROM jobs
@@ -1358,6 +1505,10 @@ function executeFallbackQuery(text, params) {
     if (normalized.includes('where id = $1')) {
       const found = inMemoryJobApplications.find(a => a.id === params[0]);
       return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('job_id = $1')) {
+      const matched = inMemoryJobApplications.filter(a => a.job_id === params[0]);
+      return { rows: matched.map(a => ({ ...a })) };
     }
     if (normalized.includes('student_profile_id = $1')) {
       const matched = inMemoryJobApplications

@@ -693,3 +693,19 @@ CREATE TRIGGER update_ai_conversations_timestamp
 BEFORE UPDATE ON ai_conversations
 FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
+
+
+-- ============================================================================
+-- 24. RECRUITER PORTAL & QUALIFICATION-BASED CANDIDATE RANKING (Phase 17)
+-- ============================================================================
+
+ALTER TABLE job_applications DROP CONSTRAINT IF EXISTS job_applications_status_check;
+ALTER TABLE job_applications ADD CONSTRAINT job_applications_status_check 
+    CHECK (status IN ('SAVED', 'APPLIED', 'SHORTLISTED', 'ASSESSMENT', 'INTERVIEW', 'REJECTED', 'OFFER'));
+
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS company_size VARCHAR(50);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS location VARCHAR(255);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_recruiter_profile ON jobs(recruiter_profile_id);
+CREATE INDEX IF NOT EXISTS idx_job_applications_job_id ON job_applications(job_id);

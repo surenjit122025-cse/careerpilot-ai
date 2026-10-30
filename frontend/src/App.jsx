@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import RootLayout from './layouts/RootLayout';
 import StudentLayout from './layouts/StudentLayout';
+import RecruiterLayout from './layouts/RecruiterLayout';
 import HomePage from './pages/HomePage';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -22,6 +23,11 @@ import Jobs from './pages/student/Jobs';
 import Applications from './pages/student/Applications';
 import Interviews from './pages/student/Interviews';
 import Assistant from './pages/student/Assistant';
+import RecruiterDashboard from './pages/recruiter/Dashboard';
+import RecruiterJobs from './pages/recruiter/Jobs';
+import RecruiterJobCreate from './pages/recruiter/JobCreate';
+import RecruiterCandidates from './pages/recruiter/Candidates';
+import RecruiterCandidateDetail from './pages/recruiter/CandidateDetail';
 
 export default function App() {
   return (
@@ -68,32 +74,6 @@ export default function App() {
               }
             />
 
-            {/* Recruiter Routes */}
-            <Route
-              path="recruiter/dashboard"
-              element={
-                <ProtectedRoute allowedRoles={['RECRUITER']}>
-                  <PlaceholderPage
-                    title="Recruiter Portal Dashboard"
-                    phase="Phase 6 (Recruiter Hub)"
-                    description="Candidate pipeline, match distribution, and company job openings."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="recruiter/jobs"
-              element={
-                <ProtectedRoute allowedRoles={['RECRUITER']}>
-                  <PlaceholderPage
-                    title="Manage Job Requisitions"
-                    phase="Phase 6 (Job Postings)"
-                    description="Create new requisitions and view match-ranked student candidates."
-                  />
-                </ProtectedRoute>
-              }
-            />
-
             {/* Admin Routes */}
             <Route
               path="admin/dashboard"
@@ -107,6 +87,23 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+          </Route>
+
+          {/* Recruiter Portal Suite under RecruiterLayout */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['RECRUITER']}>
+                <RecruiterLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="recruiter/dashboard" element={<RecruiterDashboard />} />
+            <Route path="recruiter/jobs" element={<RecruiterJobs />} />
+            <Route path="recruiter/jobs/create" element={<RecruiterJobCreate />} />
+            <Route path="recruiter/jobs/edit/:id" element={<RecruiterJobCreate />} />
+            <Route path="recruiter/candidates" element={<RecruiterCandidates />} />
+            <Route path="recruiter/candidates/:id" element={<RecruiterCandidateDetail />} />
+            <Route path="recruiter/company" element={<RecruiterDashboard />} />
           </Route>
 
           {/* SaaS Student Suite under StudentLayout (Sidebar Navigation) */}
