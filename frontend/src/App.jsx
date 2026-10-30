@@ -25,6 +25,7 @@ import Applications from './pages/student/Applications';
 import Interviews from './pages/student/Interviews';
 import Assistant from './pages/student/Assistant';
 import Notifications from './pages/student/Notifications';
+import Analytics from './pages/student/Analytics';
 import RecruiterDashboard from './pages/recruiter/Dashboard';
 import RecruiterJobs from './pages/recruiter/Jobs';
 import RecruiterJobCreate from './pages/recruiter/JobCreate';
@@ -167,16 +168,7 @@ export default function App() {
             <Route path="ai-assistant" element={<Assistant />} />
 
             {/* 12. Analytics */}
-            <Route
-              path="analytics"
-              element={
-                <PlaceholderPage
-                  title="Comprehensive Career Analytics"
-                  phase="Phase 17 (Analytics)"
-                  description="Growth trajectory, assessment trends, and skill verification tracking."
-                />
-              }
-            />
+            <Route path="analytics" element={<Analytics />} />
 
             {/* 13. Profile */}
             <Route path="profile" element={<ProfilePage />} />

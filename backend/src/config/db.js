@@ -131,6 +131,8 @@ const inMemoryContentModeration = [
 ];
 const inMemoryNotifications = [];
 const inMemoryNotificationPreferences = [];
+const inMemoryCareerReadinessHistory = [];
+const inMemorySkillProgressHistory = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -1036,6 +1038,50 @@ function executeFallbackQuery(text, params) {
     if (params[7] !== undefined) pref.skill_milestones = params[7];
     pref.updated_at = new Date().toISOString();
     return { rows: [{ ...pref }], rowCount: 1 };
+  }
+
+  // Phase 20: Career Analytics & Historical Snapshots
+  if (normalized.includes('from career_readiness_history')) {
+    const profileId = params[0];
+    const list = inMemoryCareerReadinessHistory
+      .filter(h => h.student_profile_id === profileId)
+      .sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at));
+    return { rows: list.map(r => ({ ...r })) };
+  }
+
+  if (normalized.startsWith('insert into career_readiness_history')) {
+    const item = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      score: parseFloat(params[1]) || 0,
+      milestone: params[2] || 'Milestone Recorded',
+      breakdown: typeof params[3] === 'string' ? JSON.parse(params[3]) : (params[3] || {}),
+      recorded_at: params[4] || new Date().toISOString(),
+    };
+    inMemoryCareerReadinessHistory.push(item);
+    return { rows: [{ ...item }] };
+  }
+
+  if (normalized.includes('from skill_progress_history')) {
+    const profileId = params[0];
+    const list = inMemorySkillProgressHistory
+      .filter(h => h.student_profile_id === profileId)
+      .sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at));
+    return { rows: list.map(r => ({ ...r })) };
+  }
+
+  if (normalized.startsWith('insert into skill_progress_history')) {
+    const item = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      skill_name: params[1],
+      old_proficiency: params[2],
+      new_proficiency: params[3],
+      trigger_event: params[4],
+      recorded_at: params[5] || new Date().toISOString(),
+    };
+    inMemorySkillProgressHistory.push(item);
+    return { rows: [{ ...item }] };
   }
 
   // 24. Career role skills junction
