@@ -68,6 +68,8 @@ const inMemoryJobs = SEED_JOBS.map((j) => {
 });
 const inMemoryJobSkills = [];
 const inMemoryJobApplications = [];
+const inMemoryMockInterviews = [];
+const inMemoryInterviewQARecords = [];
 SEED_JOBS.forEach((j) => {
   (j.skills || []).forEach((s, idx) => {
     inMemoryJobSkills.push({
@@ -1397,6 +1399,183 @@ function executeFallbackQuery(text, params) {
     const idx = inMemoryJobApplications.findIndex(a => a.id === id && (!profileId || a.student_profile_id === profileId));
     if (idx !== -1) {
       inMemoryJobApplications.splice(idx, 1);
+      return { rowCount: 1 };
+    }
+    return { rowCount: 0 };
+  }
+
+  
+  // --- AI MOCK INTERVIEWS (Phase 15) ---
+
+  // 67. INSERT INTO mock_interviews
+  if (normalized.startsWith('insert into mock_interviews')) {
+    const safeParse = (val, def = {}) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const newInterview = {
+      id: crypto.randomUUID(),
+      student_profile_id: params[0],
+      role_title: params[1],
+      experience_level: params[2] || 'Intermediate',
+      interview_type: params[3] || 'Technical',
+      total_questions: parseInt(params[4] || 5, 10),
+      current_question_index: parseInt(params[5] || 0, 10),
+      status: params[6] || 'IN_PROGRESS',
+      overall_score: params[7] ? parseFloat(params[7]) : null,
+      evaluation_summary: safeParse(params[8], {}),
+      started_at: new Date().toISOString(),
+      completed_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryMockInterviews.unshift(newInterview);
+    return { rows: [{ ...newInterview }] };
+  }
+
+  // 68. INSERT INTO interview_qa_records
+  if (normalized.startsWith('insert into interview_qa_records')) {
+    const safeParse = (val, def = []) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const newQA = {
+      id: crypto.randomUUID(),
+      mock_interview_id: params[0],
+      question_index: parseInt(params[1] || 0, 10),
+      question: params[2],
+      question_type: params[3] || 'Technical',
+      expected_concepts: safeParse(params[4], []),
+      student_answer: params[5] || null,
+      student_answered_at: params[6] || null,
+      duration_seconds: parseInt(params[7] || 0, 10),
+      evaluation: safeParse(params[8], {}),
+      created_at: new Date().toISOString(),
+    };
+    inMemoryInterviewQARecords.push(newQA);
+    return { rows: [{ ...newQA }] };
+  }
+
+  // 69. SELECT ... FROM mock_interviews
+  if (normalized.includes('from mock_interviews') && !normalized.startsWith('delete')) {
+    if (normalized.includes('where id = $1 and student_profile_id = $2')) {
+      const found = inMemoryMockInterviews.find(m => m.id === params[0] && m.student_profile_id === params[1]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryMockInterviews.find(m => m.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('student_profile_id = $1 and status = $2')) {
+      const matched = inMemoryMockInterviews.filter(m => m.student_profile_id === params[0] && m.status === params[1]);
+      return { rows: matched.map(m => ({ ...m })) };
+    }
+    if (normalized.includes('student_profile_id = $1')) {
+      const matched = inMemoryMockInterviews
+        .filter(m => m.student_profile_id === params[0])
+        .sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+      return { rows: matched.map(m => ({ ...m })) };
+    }
+    return { rows: inMemoryMockInterviews.map(m => ({ ...m })) };
+  }
+
+  // 70. SELECT ... FROM interview_qa_records
+  if (normalized.includes('from interview_qa_records') && !normalized.startsWith('delete')) {
+    if (normalized.includes('mock_interview_id = $1 and question_index = $2')) {
+      const found = inMemoryInterviewQARecords.find(
+        qa => qa.mock_interview_id === params[0] && qa.question_index === parseInt(params[1], 10)
+      );
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('mock_interview_id = $1')) {
+      const matched = inMemoryInterviewQARecords
+        .filter(qa => qa.mock_interview_id === params[0])
+        .sort((a, b) => a.question_index - b.question_index);
+      return { rows: matched.map(qa => ({ ...qa })) };
+    }
+    return { rows: inMemoryInterviewQARecords.map(qa => ({ ...qa })) };
+  }
+
+  // 71. UPDATE mock_interviews
+  if (normalized.startsWith('update mock_interviews')) {
+    const id = normalized.includes('student_profile_id')
+      ? params[params.length - 2]
+      : params[params.length - 1];
+    const interview = inMemoryMockInterviews.find(m => m.id === id);
+    if (!interview) {
+      return { rows: [], rowCount: 0 };
+    }
+
+    const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
+    const clauses = setPart.split(',').map(c => c.trim());
+
+    clauses.forEach((clause) => {
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      if (match) {
+        const col = match[1];
+        const pIndex = parseInt(match[2], 10) - 1;
+        let val = params[pIndex];
+        if (col === 'evaluation_summary' && typeof val === 'string') {
+          try { val = JSON.parse(val); } catch { val = {}; }
+        }
+        if (col === 'overall_score') val = val ? parseFloat(val) : null;
+        if (col === 'current_question_index') val = parseInt(val, 10);
+        interview[col] = val;
+      }
+    });
+
+    interview.updated_at = new Date().toISOString();
+    return { rows: [{ ...interview }], rowCount: 1 };
+  }
+
+  // 72. UPDATE interview_qa_records
+  if (normalized.startsWith('update interview_qa_records')) {
+    const qa = inMemoryInterviewQARecords.find(
+      q => q.mock_interview_id === params[params.length - 2] && q.question_index === parseInt(params[params.length - 1], 10)
+    ) || inMemoryInterviewQARecords.find(q => q.id === params[params.length - 1]);
+
+    if (!qa) {
+      return { rows: [], rowCount: 0 };
+    }
+
+    const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
+    const clauses = setPart.split(',').map(c => c.trim());
+
+    clauses.forEach((clause) => {
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      if (match) {
+        const col = match[1];
+        const pIndex = parseInt(match[2], 10) - 1;
+        let val = params[pIndex];
+        if (col === 'evaluation' && typeof val === 'string') {
+          try { val = JSON.parse(val); } catch { val = {}; }
+        }
+        if (col === 'duration_seconds') val = parseInt(val || 0, 10);
+        qa[col] = val;
+      }
+    });
+
+    return { rows: [{ ...qa }], rowCount: 1 };
+  }
+
+  // 73. DELETE FROM mock_interviews
+  if (normalized.startsWith('delete from mock_interviews')) {
+    const id = params[0];
+    const profileId = params[1];
+    const idx = inMemoryMockInterviews.findIndex(m => m.id === id && (!profileId || m.student_profile_id === profileId));
+    if (idx !== -1) {
+      inMemoryMockInterviews.splice(idx, 1);
+      for (let i = inMemoryInterviewQARecords.length - 1; i >= 0; i--) {
+        if (inMemoryInterviewQARecords[i].mock_interview_id === id) {
+          inMemoryInterviewQARecords.splice(i, 1);
+        }
+      }
       return { rowCount: 1 };
     }
     return { rowCount: 0 };

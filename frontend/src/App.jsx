@@ -20,6 +20,7 @@ import Assessments from './pages/student/Assessments';
 import Projects from './pages/student/Projects';
 import Jobs from './pages/student/Jobs';
 import Applications from './pages/student/Applications';
+import Interviews from './pages/student/Interviews';
 
 export default function App() {
   return (
@@ -139,41 +140,17 @@ export default function App() {
             <Route path="projects" element={<Projects />} />
             <Route path="project" element={<Projects />} />
 
-            {/* 8. Jobs */}
-            <Route
-              path="jobs"
-              element={
-                <PlaceholderPage
-                  title="Semantic Job Matching Board"
-                  phase="Phase 8 (Job Board)"
-                  description="Discover career opportunities ranked by semantic skill match percentage and compensation."
-                />
-              }
-            />
+            {/* 8. Jobs (Phase 13 Semantic Job Board & AI Matching) */}
+            <Route path="jobs" element={<Jobs />} />
+            <Route path="job" element={<Jobs />} />
 
-            {/* 9. Applications */}
-            <Route
-              path="applications"
-              element={
-                <PlaceholderPage
-                  title="Application Pipeline Tracker"
-                  phase="Phase 8 (Pipeline)"
-                  description="Track your active job applications across screening, interview, and offer stages."
-                />
-              }
-            />
+            {/* 9. Applications (Phase 14 Job Application Tracker & Pipeline) */}
+            <Route path="applications" element={<Applications />} />
+            <Route path="application" element={<Applications />} />
 
-            {/* 10. Interviews */}
-            <Route
-              path="interviews"
-              element={
-                <PlaceholderPage
-                  title="AI Mock Interview Arena"
-                  phase="Phase 9 (Interview Practice)"
-                  description="Practice real-time technical and behavioral interviews with instant AI rubric evaluation."
-                />
-              }
-            />
+            {/* 10. Interviews (Phase 15 AI Mock Interview System) */}
+            <Route path="interviews" element={<Interviews />} />
+            <Route path="interview" element={<Interviews />} />
 
             {/* 11. AI Assistant */}
             <Route
@@ -181,7 +158,7 @@ export default function App() {
               element={
                 <PlaceholderPage
                   title="AI Career Assistant"
-                  phase="Phase 9 (Career Mentor)"
+                  phase="Phase 16 (Career Mentor)"
                   description="Interactive conversational mentor for career strategy and interview prep."
                 />
               }
@@ -193,7 +170,7 @@ export default function App() {
               element={
                 <PlaceholderPage
                   title="Comprehensive Career Analytics"
-                  phase="Phase 10 (Analytics)"
+                  phase="Phase 17 (Analytics)"
                   description="Growth trajectory, assessment trends, and skill verification tracking."
                 />
               }
