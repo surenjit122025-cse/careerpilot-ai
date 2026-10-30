@@ -99,6 +99,36 @@ SEED_JOBS.forEach((j) => {
     });
   });
 });
+const inMemorySkills = [...SEED_SKILLS];
+const inMemoryCareerRoles = [...SEED_CAREER_ROLES];
+const inMemoryContentModeration = [
+  {
+    id: 'm0000001-0000-0000-0000-000000000001',
+    entity_type: 'JOB',
+    entity_id: 'j0000001-0000-0000-0000-000000000001',
+    reported_by: null,
+    reason: 'Suspicious compensation discrepancy',
+    description: 'Salary range appears misaligned with role seniority level.',
+    status: 'PENDING',
+    moderation_notes: null,
+    moderated_by: null,
+    created_at: new Date(Date.now() - 3600000).toISOString(),
+    updated_at: new Date(Date.now() - 3600000).toISOString(),
+  },
+  {
+    id: 'm0000002-0000-0000-0000-000000000002',
+    entity_type: 'PROJECT',
+    entity_id: 'p0000001-0000-0000-0000-000000000001',
+    reported_by: null,
+    reason: 'Broken external repository link',
+    description: 'Submitted demo URL returns 404 error.',
+    status: 'PENDING',
+    moderation_notes: null,
+    moderated_by: null,
+    created_at: new Date(Date.now() - 7200000).toISOString(),
+    updated_at: new Date(Date.now() - 7200000).toISOString(),
+  },
+];
 
 /**
  * Checks connection to PostgreSQL
@@ -171,6 +201,15 @@ function executeFallbackQuery(text, params) {
     return { rows: user ? [{ ...user }] : [] };
   }
 
+  // 2b. General SELECT ... FROM users
+  if (normalized.includes('from users') && !normalized.startsWith('insert') && !normalized.startsWith('update') && !normalized.startsWith('delete')) {
+    let users = inMemoryUsers.map(u => ({ ...u }));
+    if (normalized.includes('role = $1')) {
+      users = users.filter(u => u.role === params[0]);
+    }
+    return { rows: users };
+  }
+
   // 3. INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)
   if (normalized.startsWith('insert into users')) {
     const email = params[0].toLowerCase().trim();
@@ -207,6 +246,30 @@ function executeFallbackQuery(text, params) {
       user.password_hash = newHash;
       user.updated_at = new Date().toISOString();
       return { rows: [{ ...user }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 4b. UPDATE users SET ...
+  if (normalized.startsWith('update users') && !normalized.startsWith('update users set password_hash')) {
+    const id = params[params.length - 1];
+    const user = inMemoryUsers.find(u => u.id === id);
+    if (user) {
+      if (normalized.includes('is_active') && params[0] !== undefined) user.is_active = params[0];
+      if (normalized.includes('role') && params[1] !== undefined) user.role = params[1];
+      user.updated_at = new Date().toISOString();
+      return { rows: [{ ...user }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 4c. DELETE FROM users WHERE id = $1
+  if (normalized.startsWith('delete from users')) {
+    const id = params[0];
+    const idx = inMemoryUsers.findIndex(u => u.id === id);
+    if (idx !== -1) {
+      const removed = inMemoryUsers.splice(idx, 1)[0];
+      return { rows: [removed], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
   }
@@ -447,15 +510,41 @@ function executeFallbackQuery(text, params) {
     const setPart = text.substring(text.toLowerCase().indexOf('set') + 3, text.toLowerCase().indexOf('where')).trim();
     const clauses = setPart.split(',').map(c => c.trim());
     clauses.forEach((clause) => {
-      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*\$([0-9]+)$/);
+      const match = clause.match(/^([a-zA-Z0-9_]+)\s*=\s*(?:COALESCE\(\s*\$([0-9]+)\s*,\s*[a-zA-Z0-9_]+\s*\)|\$([0-9]+))$/i);
       if (match) {
         const col = match[1];
-        const pIndex = parseInt(match[2], 10) - 1;
-        company[col] = params[pIndex];
+        const pIndex = parseInt(match[2] || match[3], 10) - 1;
+        if (params[pIndex] !== undefined && params[pIndex] !== null) {
+          company[col] = params[pIndex];
+        }
       }
     });
     company.updated_at = new Date().toISOString();
     return { rows: [{ ...company }], rowCount: 1 };
+  }
+
+  if (normalized.startsWith('delete from companies')) {
+    const id = params[0];
+    const idx = inMemoryCompanies.findIndex(c => c.id === id);
+    if (idx !== -1) {
+      const removed = inMemoryCompanies.splice(idx, 1)[0];
+      return { rows: [removed], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (normalized.startsWith('update recruiter_profiles')) {
+    const id = params[params.length - 1];
+    const prof = inMemoryRecruiterProfiles.find(p => p.id === id || p.user_id === id);
+    if (prof) {
+      if (normalized.includes('verification_status') || normalized.includes('is_verified')) {
+        prof.verification_status = params[0];
+        prof.is_verified = params[0] === 'verified' || params[0] === true;
+      }
+      prof.updated_at = new Date().toISOString();
+      return { rows: [{ ...prof }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
   }
 
   // 10. INSERT INTO password_resets (email, token, expires_at)
@@ -596,15 +685,56 @@ function executeFallbackQuery(text, params) {
   // 18. SELECT ... FROM skills WHERE id = $1
   if (normalized.includes('from skills') && normalized.includes('where id = $1')) {
     const skillId = params[0];
-    const skill = SEED_SKILLS.find(s => s.id === skillId);
+    const skill = inMemorySkills.find(s => s.id === skillId);
     return { rows: skill ? [{ ...skill }] : [] };
   }
 
-  // --- SKILLS & CAREERS TAXONOMY (Phase 2) ---
+  // --- SKILLS & CAREERS TAXONOMY (Phase 2 & Phase 18) ---
+
+  // Insert Skill
+  if (normalized.startsWith('insert into skills')) {
+    const newSkill = {
+      id: crypto.randomUUID(),
+      name: params[0],
+      category: params[1] || 'General',
+      demand_index: params[2] !== undefined ? params[2] : 75,
+      description: params[3] || '',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemorySkills.push(newSkill);
+    return { rows: [{ ...newSkill }] };
+  }
+
+  // Update Skill
+  if (normalized.startsWith('update skills')) {
+    const id = params[params.length - 1];
+    const skill = inMemorySkills.find(s => s.id === id);
+    if (skill) {
+      if (params[0] !== undefined) skill.name = params[0];
+      if (params[1] !== undefined) skill.category = params[1];
+      if (params[2] !== undefined) skill.demand_index = params[2];
+      if (params[3] !== undefined) skill.description = params[3];
+      skill.updated_at = new Date().toISOString();
+      return { rows: [{ ...skill }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // Delete Skill
+  if (normalized.startsWith('delete from skills')) {
+    const id = params[0];
+    const idx = inMemorySkills.findIndex(s => s.id === id);
+    if (idx !== -1) {
+      const removed = inMemorySkills.splice(idx, 1)[0];
+      return { rows: [removed], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
 
   // 19. Skills count
   if (normalized.includes('count(*)') && normalized.includes('from skills')) {
-    let filtered = [...SEED_SKILLS];
+    let filtered = [...inMemorySkills];
     if (params.length > 0 && typeof params[0] === 'string' && params[0].startsWith('%')) {
       const term = params[0].replace(/%/g, '').toLowerCase();
       filtered = filtered.filter(s => s.name.toLowerCase().includes(term) || s.category.toLowerCase().includes(term));
@@ -614,7 +744,7 @@ function executeFallbackQuery(text, params) {
 
   // 20. Skills list
   if (normalized.includes('from skills') && !normalized.includes('career_role_skills') && !normalized.includes('student_skills')) {
-    let filtered = [...SEED_SKILLS];
+    let filtered = [...inMemorySkills];
     if (params.length > 2 && typeof params[0] === 'string' && params[0].startsWith('%')) {
       const term = params[0].replace(/%/g, '').toLowerCase();
       filtered = filtered.filter(s => s.name.toLowerCase().includes(term) || s.category.toLowerCase().includes(term));
@@ -625,9 +755,55 @@ function executeFallbackQuery(text, params) {
     return { rows: filtered.slice(offset, offset + limit) };
   }
 
+  // Insert Career Role
+  if (normalized.startsWith('insert into career_roles')) {
+    const newRole = {
+      id: crypto.randomUUID(),
+      title: params[0],
+      slug: params[0].toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      domain: params[1] || 'Engineering',
+      description: params[2] || '',
+      min_salary: params[3] || 90000,
+      max_salary: params[4] || 160000,
+      market_demand_index: params[5] || 85,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryCareerRoles.push(newRole);
+    return { rows: [{ ...newRole }] };
+  }
+
+  // Update Career Role
+  if (normalized.startsWith('update career_roles')) {
+    const id = params[params.length - 1];
+    const role = inMemoryCareerRoles.find(r => r.id === id || r.slug === id);
+    if (role) {
+      if (params[0] !== undefined) role.title = params[0];
+      if (params[1] !== undefined) role.domain = params[1];
+      if (params[2] !== undefined) role.description = params[2];
+      if (params[3] !== undefined) role.min_salary = params[3];
+      if (params[4] !== undefined) role.max_salary = params[4];
+      if (params[5] !== undefined) role.market_demand_index = params[5];
+      role.updated_at = new Date().toISOString();
+      return { rows: [{ ...role }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // Delete Career Role
+  if (normalized.startsWith('delete from career_roles')) {
+    const id = params[0];
+    const idx = inMemoryCareerRoles.findIndex(r => r.id === id || r.slug === id);
+    if (idx !== -1) {
+      const removed = inMemoryCareerRoles.splice(idx, 1)[0];
+      return { rows: [removed], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
   // 21. Career roles count
   if (normalized.includes('count(*)') && normalized.includes('from career_roles')) {
-    let filtered = [...SEED_CAREER_ROLES];
+    let filtered = [...inMemoryCareerRoles];
     if (params.length > 0 && typeof params[0] === 'string' && params[0].startsWith('%')) {
       const term = params[0].replace(/%/g, '').toLowerCase();
       filtered = filtered.filter(c => c.title.toLowerCase().includes(term) || c.domain.toLowerCase().includes(term));
@@ -637,7 +813,7 @@ function executeFallbackQuery(text, params) {
 
   // 22. Career roles list
   if (normalized.includes('from career_roles') && !normalized.includes('where')) {
-    let filtered = [...SEED_CAREER_ROLES];
+    let filtered = [...inMemoryCareerRoles];
     filtered.sort((a, b) => a.title.localeCompare(b.title));
     const limit = params[params.length - 2] || 20;
     const offset = params[params.length - 1] || 0;
@@ -647,8 +823,50 @@ function executeFallbackQuery(text, params) {
   // 23. Single career role
   if (normalized.includes('from career_roles') && normalized.includes('where')) {
     const identifier = params[0];
-    const role = SEED_CAREER_ROLES.find(r => r.id === identifier || r.slug === identifier);
+    const role = inMemoryCareerRoles.find(r => r.id === identifier || r.slug === identifier);
     return { rows: role ? [role] : [] };
+  }
+
+  // Moderation Handlers
+  if (normalized.includes('from content_moderation') && !normalized.startsWith('delete') && !normalized.startsWith('update')) {
+    let list = inMemoryContentModeration.map(m => ({ ...m }));
+    if (normalized.includes('where id = $1')) {
+      list = list.filter(m => m.id === params[0]);
+    } else if (normalized.includes('where status = $1')) {
+      list = list.filter(m => m.status.toUpperCase() === params[0].toUpperCase());
+    }
+    return { rows: list };
+  }
+
+  if (normalized.startsWith('insert into content_moderation')) {
+    const newMod = {
+      id: crypto.randomUUID(),
+      entity_type: params[0],
+      entity_id: params[1],
+      reported_by: params[2] || null,
+      reason: params[3] || 'Content Flagged',
+      description: params[4] || '',
+      status: 'PENDING',
+      moderation_notes: null,
+      moderated_by: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryContentModeration.unshift(newMod);
+    return { rows: [{ ...newMod }] };
+  }
+
+  if (normalized.startsWith('update content_moderation')) {
+    const id = params[params.length - 1];
+    const mod = inMemoryContentModeration.find(m => m.id === id);
+    if (mod) {
+      if (params[0] !== undefined) mod.status = params[0];
+      if (params[1] !== undefined) mod.moderation_notes = params[1];
+      if (params[2] !== undefined) mod.moderated_by = params[2];
+      mod.updated_at = new Date().toISOString();
+      return { rows: [{ ...mod }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
   }
 
   // 24. Career role skills junction

@@ -709,3 +709,30 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS location VARCHAR(255);
 
 CREATE INDEX IF NOT EXISTS idx_jobs_recruiter_profile ON jobs(recruiter_profile_id);
 CREATE INDEX IF NOT EXISTS idx_job_applications_job_id ON job_applications(job_id);
+
+
+-- ============================================================================
+-- 25. ADMIN DASHBOARD & CONTENT MODERATION (Phase 18)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS content_moderation (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    entity_type VARCHAR(50) NOT NULL, -- 'JOB', 'PROJECT', 'RESUME', 'USER'
+    entity_id VARCHAR(100) NOT NULL,
+    reported_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    reason VARCHAR(255) NOT NULL,
+    description TEXT,
+    status VARCHAR(50) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'RESOLVED')),
+    moderation_notes TEXT,
+    moderated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_content_moderation_status ON content_moderation(status);
+CREATE INDEX IF NOT EXISTS idx_content_moderation_entity ON content_moderation(entity_type, entity_id);
+
+CREATE TRIGGER update_content_moderation_timestamp
+BEFORE UPDATE ON content_moderation
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();

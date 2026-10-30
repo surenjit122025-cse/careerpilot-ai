@@ -3,6 +3,7 @@ import { AuthProvider } from './context/AuthContext';
 import RootLayout from './layouts/RootLayout';
 import StudentLayout from './layouts/StudentLayout';
 import RecruiterLayout from './layouts/RecruiterLayout';
+import AdminLayout from './layouts/AdminLayout';
 import HomePage from './pages/HomePage';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -28,6 +29,12 @@ import RecruiterJobs from './pages/recruiter/Jobs';
 import RecruiterJobCreate from './pages/recruiter/JobCreate';
 import RecruiterCandidates from './pages/recruiter/Candidates';
 import RecruiterCandidateDetail from './pages/recruiter/CandidateDetail';
+import AdminDashboard from './pages/admin/Dashboard';
+import AdminUsers from './pages/admin/Users';
+import AdminCompaniesJobs from './pages/admin/CompaniesJobs';
+import AdminTaxonomy from './pages/admin/Taxonomy';
+import AdminAssessmentsProjects from './pages/admin/AssessmentsProjects';
+import AdminModeration from './pages/admin/Moderation';
 
 export default function App() {
   return (
@@ -73,20 +80,22 @@ export default function App() {
                 />
               }
             />
+          </Route>
 
-            {/* Admin Routes */}
-            <Route
-              path="admin/dashboard"
-              element={
-                <ProtectedRoute allowedRoles={['ADMIN']}>
-                  <PlaceholderPage
-                    title="System Administration"
-                    phase="Phase 7 (Admin)"
-                    description="Manage platform users, curate canonical skills, and monitor infrastructure."
-                  />
-                </ProtectedRoute>
-              }
-            />
+          {/* Admin Governance Suite under AdminLayout */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']}>
+                <AdminLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="admin/dashboard" element={<AdminDashboard />} />
+            <Route path="admin/users" element={<AdminUsers />} />
+            <Route path="admin/companies-jobs" element={<AdminCompaniesJobs />} />
+            <Route path="admin/taxonomy" element={<AdminTaxonomy />} />
+            <Route path="admin/assessments-projects" element={<AdminAssessmentsProjects />} />
+            <Route path="admin/moderation" element={<AdminModeration />} />
           </Route>
 
           {/* Recruiter Portal Suite under RecruiterLayout */}
