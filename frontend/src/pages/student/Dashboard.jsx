@@ -24,6 +24,7 @@ import CareerReadinessCard from '../../components/dashboard/CareerReadinessCard'
 import SkillGapCard from '../../components/dashboard/SkillGapCard';
 import CareerProgressChart from '../../components/dashboard/CareerProgressChart';
 import TodaysTasksCard from '../../components/dashboard/TodaysTasksCard';
+import NotificationCenterCard from '../../components/dashboard/NotificationCenterCard';
 import RecommendedJobsCard from '../../components/dashboard/RecommendedJobsCard';
 import LearningProgressCard from '../../components/dashboard/LearningProgressCard';
 import RecentActivityCard from '../../components/dashboard/RecentActivityCard';
@@ -242,7 +243,8 @@ export default function Dashboard() {
         <div className="lg:col-span-2">
           <CareerProgressChart currentScore={stats.careerReadiness} />
         </div>
-        <div>
+        <div className="space-y-6">
+          <NotificationCenterCard />
           <TodaysTasksCard initialTasks={tasks} />
         </div>
       </div>

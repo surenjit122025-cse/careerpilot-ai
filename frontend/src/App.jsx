@@ -24,6 +24,7 @@ import Jobs from './pages/student/Jobs';
 import Applications from './pages/student/Applications';
 import Interviews from './pages/student/Interviews';
 import Assistant from './pages/student/Assistant';
+import Notifications from './pages/student/Notifications';
 import RecruiterDashboard from './pages/recruiter/Dashboard';
 import RecruiterJobs from './pages/recruiter/Jobs';
 import RecruiterJobCreate from './pages/recruiter/JobCreate';
@@ -125,6 +126,8 @@ export default function App() {
           >
             {/* 1. Dashboard */}
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="notifications" element={<Notifications />} />
+            <Route path="notification" element={<Notifications />} />
 
             {/* 2. Resume */}
             <Route path="resume" element={<Resume />} />

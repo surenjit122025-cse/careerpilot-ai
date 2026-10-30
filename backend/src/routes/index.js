@@ -14,6 +14,7 @@ import interviewRoutes from './interview.routes.js';
 import assistantRoutes from './assistant.routes.js';
 import recruiterRoutes from './recruiter.routes.js';
 import adminRoutes from './admin.routes.js';
+import notificationRoutes from './notification.routes.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { sendSuccess } from '../utils/response.js';
 
@@ -42,6 +43,8 @@ router.use('/assistant', assistantRoutes);
 router.use('/ai/assistant', assistantRoutes);
 router.use('/recruiter', recruiterRoutes);
 router.use('/admin', adminRoutes);
+router.use('/notifications', notificationRoutes);
+router.use('/notification', notificationRoutes);
 
 // Test endpoints to verify RBAC and Protected routes
 router.get('/protected-test', authenticate, (req, res) => {

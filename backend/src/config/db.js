@@ -129,6 +129,8 @@ const inMemoryContentModeration = [
     updated_at: new Date(Date.now() - 7200000).toISOString(),
   },
 ];
+const inMemoryNotifications = [];
+const inMemoryNotificationPreferences = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -867,6 +869,173 @@ function executeFallbackQuery(text, params) {
       return { rows: [{ ...mod }], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
+  }
+
+  // --- NOTIFICATIONS & PREFERENCES (Phase 19) ---
+
+  // Select Notifications Count
+  if (normalized.includes('from notifications') && normalized.includes('count(*)')) {
+    const userId = params[0];
+    let list = inMemoryNotifications.filter(n => n.user_id === userId);
+    if (normalized.includes('is_read = false') || normalized.includes('is_read = $2')) {
+      const isReadVal = normalized.includes('is_read = false') ? false : params[1];
+      list = list.filter(n => n.is_read === isReadVal);
+    }
+    return { rows: [{ count: list.length }] };
+  }
+
+  // Select Notifications
+  if (normalized.includes('from notifications') && !normalized.startsWith('delete') && !normalized.startsWith('update')) {
+    const userId = params[0];
+    let list = inMemoryNotifications.filter(n => n.user_id === userId);
+    if (normalized.includes('where id = $1')) {
+      const found = inMemoryNotifications.find(n => n.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('is_read = $2')) {
+      list = list.filter(n => n.is_read === params[1]);
+    }
+    if (normalized.includes('type = $2') || normalized.includes('type = $3')) {
+      const typeParam = params.find(p => typeof p === 'string' && ['APPLICATION_DEADLINE', 'INTERVIEW_REMINDER', 'JOB_MATCH', 'ROADMAP_TASK', 'ASSESSMENT_RESULT', 'SKILL_MILESTONE'].includes(p));
+      if (typeParam) list = list.filter(n => n.type === typeParam);
+    }
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return { rows: list.map(n => ({ ...n })) };
+  }
+
+  // Insert Notification
+  if (normalized.startsWith('insert into notifications')) {
+    const newNotif = {
+      id: crypto.randomUUID(),
+      user_id: params[0],
+      title: params[1],
+      message: params[2],
+      type: params[3] || 'SYSTEM',
+      delivery_channel: params[4] || 'IN_APP',
+      action_url: params[5] || null,
+      metadata: typeof params[6] === 'string' ? JSON.parse(params[6] || '{}') : (params[6] || {}),
+      is_read: false,
+      read_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryNotifications.unshift(newNotif);
+    return { rows: [{ ...newNotif }] };
+  }
+
+  // Update Notification (Mark Single or Mark All As Read)
+  if (normalized.startsWith('update notifications')) {
+    if (normalized.includes('where id = $1')) {
+      const notifId = params[0];
+      const userId = params[1];
+      const notif = inMemoryNotifications.find(n => n.id === notifId && (!userId || n.user_id === userId));
+      if (notif) {
+        notif.is_read = true;
+        notif.read_at = new Date().toISOString();
+        notif.updated_at = new Date().toISOString();
+        return { rows: [{ ...notif }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    } else {
+      const userId = params[0];
+      let count = 0;
+      inMemoryNotifications.forEach(n => {
+        if (n.user_id === userId && !n.is_read) {
+          n.is_read = true;
+          n.read_at = new Date().toISOString();
+          n.updated_at = new Date().toISOString();
+          count++;
+        }
+      });
+      return { rows: [], rowCount: count };
+    }
+  }
+
+  // Delete Notification
+  if (normalized.startsWith('delete from notifications')) {
+    const notifId = params[0];
+    const userId = params[1];
+    const idx = inMemoryNotifications.findIndex(n => n.id === notifId && (!userId || n.user_id === userId));
+    if (idx !== -1) {
+      const removed = inMemoryNotifications.splice(idx, 1)[0];
+      return { rows: [removed], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // Notification Preferences
+  if (normalized.includes('from notification_preferences')) {
+    const userId = params[0];
+    let pref = inMemoryNotificationPreferences.find(p => p.user_id === userId);
+    if (!pref) {
+      pref = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        email_enabled: true,
+        in_app_enabled: true,
+        application_deadlines: true,
+        interview_reminders: true,
+        job_matches: true,
+        roadmap_tasks: true,
+        assessment_results: true,
+        skill_milestones: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      inMemoryNotificationPreferences.push(pref);
+    }
+    return { rows: [{ ...pref }] };
+  }
+
+  if (normalized.startsWith('insert into notification_preferences')) {
+    const pref = {
+      id: crypto.randomUUID(),
+      user_id: params[0],
+      email_enabled: params[1] !== undefined ? params[1] : true,
+      in_app_enabled: params[2] !== undefined ? params[2] : true,
+      application_deadlines: params[3] !== undefined ? params[3] : true,
+      interview_reminders: params[4] !== undefined ? params[4] : true,
+      job_matches: params[5] !== undefined ? params[5] : true,
+      roadmap_tasks: params[6] !== undefined ? params[6] : true,
+      assessment_results: params[7] !== undefined ? params[7] : true,
+      skill_milestones: params[8] !== undefined ? params[8] : true,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryNotificationPreferences.push(pref);
+    return { rows: [{ ...pref }] };
+  }
+
+  if (normalized.startsWith('update notification_preferences')) {
+    const userId = params[params.length - 1];
+    let pref = inMemoryNotificationPreferences.find(p => p.user_id === userId);
+    if (!pref) {
+      pref = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        email_enabled: true,
+        in_app_enabled: true,
+        application_deadlines: true,
+        interview_reminders: true,
+        job_matches: true,
+        roadmap_tasks: true,
+        assessment_results: true,
+        skill_milestones: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      inMemoryNotificationPreferences.push(pref);
+    }
+    if (params[0] !== undefined) pref.email_enabled = params[0];
+    if (params[1] !== undefined) pref.in_app_enabled = params[1];
+    if (params[2] !== undefined) pref.application_deadlines = params[2];
+    if (params[3] !== undefined) pref.interview_reminders = params[3];
+    if (params[4] !== undefined) pref.job_matches = params[4];
+    if (params[5] !== undefined) pref.roadmap_tasks = params[5];
+    if (params[6] !== undefined) pref.assessment_results = params[6];
+    if (params[7] !== undefined) pref.skill_milestones = params[7];
+    pref.updated_at = new Date().toISOString();
+    return { rows: [{ ...pref }], rowCount: 1 };
   }
 
   // 24. Career role skills junction

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { NavLink, Outlet, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -28,9 +28,11 @@ import {
 } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { APP_NAME } from '../utils/constants';
+import { notificationService } from '../services/notificationService';
 
 const SIDEBAR_LINKS = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+  { name: 'Notifications', path: '/notifications', icon: Bell },
   { name: 'Resume', path: '/resume', icon: FileText },
   { name: 'Career', path: '/careers', icon: Target },
   { name: 'Skills', path: '/skills', icon: Award },
@@ -55,6 +57,23 @@ export default function StudentLayout() {
     return localStorage.getItem('careerpilot_theme') === 'light' ? false : true;
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Poll or sync unread notification count
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const data = await notificationService.getUnreadCount();
+      setUnreadCount(data?.unread_count || 0);
+    } catch {
+      // Ignore background error
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 30000);
+    return () => clearInterval(interval);
+  }, [fetchUnreadCount, location.pathname]);
 
   useEffect(() => {
     if (darkMode) {
@@ -135,7 +154,7 @@ export default function StudentLayout() {
           </button>
         </div>
 
-        {/* Navigation Links (All 13 Requested Routes) */}
+        {/* Navigation Links */}
         <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
           <span className="px-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
             Student Suite
@@ -143,6 +162,7 @@ export default function StudentLayout() {
           {SIDEBAR_LINKS.map((link) => {
             const Icon = link.icon;
             const isActive = location.pathname === link.path;
+            const isNotif = link.path === '/notifications';
 
             return (
               <NavLink
@@ -160,6 +180,11 @@ export default function StudentLayout() {
                   }`}
                 />
                 <span className="flex-1">{link.name}</span>
+                {isNotif && unreadCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-indigo-500 text-[10px] font-bold text-white shadow-sm">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
                 {isActive && <ChevronRight className="w-3.5 h-3.5 text-indigo-200" />}
               </NavLink>
             );
@@ -217,6 +242,20 @@ export default function StudentLayout() {
 
           {/* Right Action Icons */}
           <div className="flex items-center gap-3">
+            {/* Notification Bell Badge Button */}
+            <Link
+              to="/notifications"
+              title="Notification Center"
+              className="relative p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition group"
+            >
+              <Bell className="w-4 h-4 text-slate-300 group-hover:text-indigo-400 transition" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white shadow-sm shadow-indigo-500 animate-pulse">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </Link>
+
             <Link
               to="/onboarding"
               className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-medium transition"

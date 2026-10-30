@@ -736,3 +736,62 @@ CREATE TRIGGER update_content_moderation_timestamp
 BEFORE UPDATE ON content_moderation
 FOR EACH ROW
 EXECUTE FUNCTION update_timestamp_column();
+
+
+-- ============================================================================
+-- 26. NOTIFICATION SYSTEM & PREFERENCES (Phase 19)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    type VARCHAR(50) NOT NULL CHECK (type IN (
+        'APPLICATION_DEADLINE',
+        'INTERVIEW_REMINDER',
+        'JOB_MATCH',
+        'ROADMAP_TASK',
+        'ASSESSMENT_RESULT',
+        'SKILL_MILESTONE',
+        'SYSTEM'
+    )),
+    delivery_channel VARCHAR(20) NOT NULL DEFAULT 'IN_APP' CHECK (delivery_channel IN ('IN_APP', 'EMAIL', 'BOTH')),
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMPTZ NULL,
+    action_url VARCHAR(255) NULL,
+    metadata JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications(created_at DESC);
+
+CREATE TRIGGER update_notifications_timestamp
+BEFORE UPDATE ON notifications
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    in_app_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    application_deadlines BOOLEAN NOT NULL DEFAULT TRUE,
+    interview_reminders BOOLEAN NOT NULL DEFAULT TRUE,
+    job_matches BOOLEAN NOT NULL DEFAULT TRUE,
+    roadmap_tasks BOOLEAN NOT NULL DEFAULT TRUE,
+    assessment_results BOOLEAN NOT NULL DEFAULT TRUE,
+    skill_milestones BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_preferences_user ON notification_preferences(user_id);
+
+CREATE TRIGGER update_notification_preferences_timestamp
+BEFORE UPDATE ON notification_preferences
+FOR EACH ROW
+EXECUTE FUNCTION update_timestamp_column();
