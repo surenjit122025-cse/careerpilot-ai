@@ -18,6 +18,7 @@ import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
 import Roadmap from './pages/student/Roadmap';
 import Assessments from './pages/student/Assessments';
 import Projects from './pages/student/Projects';
+import Jobs from './pages/student/Jobs';
 
 export default function App() {
   return (

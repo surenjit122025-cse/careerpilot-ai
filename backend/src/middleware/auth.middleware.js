@@ -64,3 +64,28 @@ export const authorize = (...allowedRoles) => {
     next();
   };
 };
+
+/**
+ * Optional authentication middleware.
+ * Attaches user if valid Bearer token provided, but proceeds unauthenticated if missing.
+ */
+export const optionalAuthenticate = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    req.user = null;
+    return next();
+  }
+
+  const token = authHeader.split(' ')[1];
+  try {
+    const decoded = jwt.verify(token, config.jwt.secret);
+    req.user = {
+      id: decoded.id,
+      email: decoded.email,
+      role: (decoded.role || 'STUDENT').toUpperCase(),
+    };
+  } catch (err) {
+    req.user = null;
+  }
+  next();
+};

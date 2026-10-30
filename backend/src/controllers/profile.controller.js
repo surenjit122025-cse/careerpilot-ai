@@ -86,6 +86,8 @@ export const updateProfile = async (req, res, next) => {
       onboarding_completed: 'onboarding_completed',
       targetCareerId: 'target_career_id',
       target_career_id: 'target_career_id',
+      targetCareer: 'target_career',
+      target_career: 'target_career',
     };
 
     const updatePairs = [];

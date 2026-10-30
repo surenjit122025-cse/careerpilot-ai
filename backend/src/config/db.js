@@ -5,6 +5,7 @@ import bcrypt from 'bcrypt';
 import { config } from './env.js';
 import { logger } from '../utils/logger.js';
 import { SEED_SKILLS, SEED_CAREER_ROLES, SEED_ROLE_SKILLS, SEED_SKILL_PREREQUISITES } from './seedData.js';
+import { SEED_JOBS } from './seedJobs.js';
 
 let isPostgresConnected = false;
 let hasLoggedFallback = false;
@@ -54,6 +55,31 @@ const inMemorySkillAssessments = [];
 const inMemoryAssessmentQuestions = [];
 const inMemoryAssessmentAnswers = [];
 const inMemoryProjects = [];
+const inMemoryJobs = SEED_JOBS.map((j) => {
+  const { skills, ...job } = j;
+  return {
+    ...job,
+    recruiter_profile_id: null,
+    company_id: null,
+    career_role_id: null,
+    created_at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 5).toISOString(),
+    updated_at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 5).toISOString(),
+  };
+});
+const inMemoryJobSkills = [];
+SEED_JOBS.forEach((j) => {
+  (j.skills || []).forEach((s, idx) => {
+    inMemoryJobSkills.push({
+      id: `js-${j.id.substring(0, 8)}-${idx + 1}`,
+      job_id: j.id,
+      skill_id: null,
+      skill_name: s.skill_name,
+      importance: s.importance || 'High',
+      required_proficiency: s.required_proficiency || 'Intermediate',
+      created_at: new Date().toISOString(),
+    });
+  });
+});
 
 /**
  * Checks connection to PostgreSQL
@@ -1179,6 +1205,115 @@ function executeFallbackQuery(text, params) {
       }
     }
     return { rowCount: initialLen - inMemoryProjects.length };
+  }
+
+  
+  // --- JOBS & JOB SKILLS (Phase 13) ---
+
+  // 57. INSERT INTO jobs
+  if (normalized.startsWith('insert into jobs')) {
+    const safeParse = (val, def) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const newJob = {
+      id: crypto.randomUUID(),
+      recruiter_profile_id: params[0] || null,
+      company_id: params[1] || null,
+      career_role_id: params[2] || null,
+      title: params[3],
+      career_role_title: params[4] || '',
+      company_name: params[5] || 'Tech Company',
+      company_logo_url: params[6] || null,
+      description: params[7] || '',
+      responsibilities: safeParse(params[8], []),
+      requirements: safeParse(params[9], []),
+      location: params[10] || 'San Francisco, CA',
+      work_mode: params[11] || 'Hybrid',
+      experience_level: params[12] || 'Mid-level',
+      min_experience_years: parseInt(params[13] || 0, 10),
+      salary_min: parseFloat(params[14] || 0),
+      salary_max: parseFloat(params[15] || 0),
+      salary_currency: params[16] || 'USD',
+      benefits: safeParse(params[17], []),
+      status: params[18] || 'OPEN',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryJobs.unshift(newJob);
+    return { rows: [{ ...newJob }] };
+  }
+
+  // 58. INSERT INTO job_skills
+  if (normalized.startsWith('insert into job_skills')) {
+    const newSkill = {
+      id: crypto.randomUUID(),
+      job_id: params[0],
+      skill_id: params[1] || null,
+      skill_name: params[2],
+      importance: params[3] || 'High',
+      required_proficiency: params[4] || 'Intermediate',
+      created_at: new Date().toISOString(),
+    };
+    inMemoryJobSkills.push(newSkill);
+    return { rows: [{ ...newSkill }] };
+  }
+
+  // 59. SELECT ... FROM jobs
+  if (normalized.includes('from jobs')) {
+    if (normalized.includes('where id = $1') || normalized.includes('where j.id = $1')) {
+      const found = inMemoryJobs.find(j => j.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('where status = $1')) {
+      const matched = inMemoryJobs.filter(j => j.status === params[0]);
+      return { rows: matched.map(j => ({ ...j })) };
+    }
+    return { rows: inMemoryJobs.map(j => ({ ...j })) };
+  }
+
+  // 60. SELECT ... FROM job_skills
+  if (normalized.includes('from job_skills')) {
+    if (normalized.includes('where job_id = $1') || normalized.includes('where js.job_id = $1')) {
+      const matched = inMemoryJobSkills.filter(js => js.job_id === params[0]);
+      return { rows: matched.map(js => ({ ...js })) };
+    }
+    if (normalized.includes('job_id = any($1)') || normalized.includes('job_id in')) {
+      const ids = Array.isArray(params[0]) ? params[0] : [params[0]];
+      const matched = inMemoryJobSkills.filter(js => ids.includes(js.job_id));
+      return { rows: matched.map(js => ({ ...js })) };
+    }
+    return { rows: inMemoryJobSkills.map(js => ({ ...js })) };
+  }
+
+  // 61. UPDATE jobs
+  if (normalized.startsWith('update jobs')) {
+    const id = params[params.length - 1];
+    const job = inMemoryJobs.find(j => j.id === id);
+    if (job) {
+      job.updated_at = new Date().toISOString();
+      return { rows: [{ ...job }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 62. DELETE FROM jobs
+  if (normalized.startsWith('delete from jobs')) {
+    const id = params[0];
+    const idx = inMemoryJobs.findIndex(j => j.id === id);
+    if (idx !== -1) {
+      inMemoryJobs.splice(idx, 1);
+      for (let i = inMemoryJobSkills.length - 1; i >= 0; i--) {
+        if (inMemoryJobSkills[i].job_id === id) {
+          inMemoryJobSkills.splice(i, 1);
+        }
+      }
+      return { rowCount: 1 };
+    }
+    return { rowCount: 0 };
   }
 
   return { rows: [] };

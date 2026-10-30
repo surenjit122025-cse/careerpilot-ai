@@ -8,6 +8,7 @@ import resumeRoutes from './resume.routes.js';
 import roadmapRoutes from './roadmap.routes.js';
 import assessmentRoutes from './assessment.routes.js';
 import projectRoutes from './project.routes.js';
+import jobRoutes from './job.routes.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { sendSuccess } from '../utils/response.js';
 
@@ -26,6 +27,8 @@ router.use('/assessment', assessmentRoutes);
 router.use('/assessments', assessmentRoutes);
 router.use('/projects', projectRoutes);
 router.use('/project', projectRoutes);
+router.use('/jobs', jobRoutes);
+router.use('/job', jobRoutes);
 
 // Test endpoints to verify RBAC and Protected routes
 router.get('/protected-test', authenticate, (req, res) => {
