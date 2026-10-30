@@ -50,6 +50,9 @@ const inMemoryCareerRecommendations = [];
 const inMemorySkillGaps = [];
 const inMemoryLearningRoadmaps = [];
 const inMemoryRoadmapItems = [];
+const inMemorySkillAssessments = [];
+const inMemoryAssessmentQuestions = [];
+const inMemoryAssessmentAnswers = [];
 
 /**
  * Checks connection to PostgreSQL
@@ -365,6 +368,28 @@ function executeFallbackQuery(text, params) {
     const profileId = params[0];
     const skillId = params[1];
     const proficiencyLevel = params[2];
+    const verified = params[3] !== undefined ? Boolean(params[3]) : true;
+
+    if (normalized.includes('on conflict')) {
+      let existing = inMemoryStudentSkills.find(ss => ss.student_profile_id === profileId && ss.skill_id === skillId);
+      if (existing) {
+        existing.proficiency_level = proficiencyLevel;
+        existing.verified = verified;
+        existing.updated_at = new Date().toISOString();
+        return { rows: [{ ...existing }], rowCount: 1 };
+      }
+      const newSkill = {
+        id: crypto.randomUUID(),
+        student_profile_id: profileId,
+        skill_id: skillId,
+        proficiency_level: proficiencyLevel,
+        verified,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      inMemoryStudentSkills.push(newSkill);
+      return { rows: [{ ...newSkill }], rowCount: 1 };
+    }
 
     // Check duplicate
     if (inMemoryStudentSkills.some(ss => ss.student_profile_id === profileId && ss.skill_id === skillId)) {
@@ -963,6 +988,114 @@ function executeFallbackQuery(text, params) {
       }
     }
     return { rowCount: initialLen - inMemoryRoadmapItems.length };
+  }
+  // --- SKILL ASSESSMENTS (Phase 11) ---
+
+  // 48. INSERT INTO skill_assessments
+  if (normalized.startsWith('insert into skill_assessments')) {
+    const safeParse = (val, def) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const assessment = {
+      id: params[0] || crypto.randomUUID(),
+      student_profile_id: params[1],
+      skill_id: params[2],
+      skill_name: params[3],
+      status: params[4] || 'IN_PROGRESS',
+      current_difficulty: params[5] || 'Medium',
+      score_percentage: parseFloat(params[6] || 0),
+      total_questions: parseInt(params[7] || 0, 10),
+      correct_answers: parseInt(params[8] || 0, 10),
+      passed: Boolean(params[9]),
+      proficiency_awarded: params[10] || null,
+      time_taken_seconds: parseInt(params[11] || 0, 10),
+      difficulty_progression: safeParse(params[12], []),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemorySkillAssessments.push(assessment);
+    return { rows: [{ ...assessment }] };
+  }
+
+  // 49. SELECT ... FROM skill_assessments
+  if (normalized.includes('from skill_assessments')) {
+    if (normalized.includes('where id = $1')) {
+      const found = inMemorySkillAssessments.find(a => a.id === params[0]);
+      return { rows: found ? [{ ...found }] : [] };
+    }
+    if (normalized.includes('student_profile_id = $1')) {
+      const list = inMemorySkillAssessments
+        .filter(a => a.student_profile_id === params[0])
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      return { rows: list.map(a => ({ ...a })) };
+    }
+    return { rows: inMemorySkillAssessments.map(a => ({ ...a })) };
+  }
+
+  // 50. UPDATE skill_assessments
+  if (normalized.startsWith('update skill_assessments')) {
+    const id = params[params.length - 1];
+    const assessment = inMemorySkillAssessments.find(a => a.id === id);
+    if (assessment) {
+      if (normalized.includes('current_difficulty = $1') && normalized.includes('difficulty_progression = $2')) {
+        assessment.current_difficulty = params[0];
+        assessment.difficulty_progression = typeof params[1] === 'string' ? JSON.parse(params[1]) : params[1];
+        if (params[2] !== undefined) assessment.total_questions = parseInt(params[2], 10);
+        if (params[3] !== undefined) assessment.correct_answers = parseInt(params[3], 10);
+        if (params[4] !== undefined) assessment.time_taken_seconds = parseInt(params[4], 10);
+      } else if (normalized.includes('status = $1') && normalized.includes('score_percentage = $2')) {
+        // Complete assessment update
+        assessment.status = params[0];
+        assessment.score_percentage = parseFloat(params[1]);
+        assessment.passed = Boolean(params[2]);
+        assessment.proficiency_awarded = params[3];
+        assessment.time_taken_seconds = parseInt(params[4] || 0, 10);
+      }
+      assessment.updated_at = new Date().toISOString();
+      return { rows: [{ ...assessment }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  // 51. INSERT INTO assessment_answers
+  if (normalized.startsWith('insert into assessment_answers')) {
+    const safeParse = (val, def) => {
+      if (!val) return def;
+      if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return def; }
+      }
+      return val;
+    };
+    const answer = {
+      id: crypto.randomUUID(),
+      assessment_id: params[0],
+      question_id: params[1],
+      question_text: params[2],
+      question_type: params[3],
+      difficulty: params[4],
+      user_answer: safeParse(params[5], params[5]),
+      correct_answer: safeParse(params[6], params[6]),
+      is_correct: Boolean(params[7]),
+      points_earned: parseInt(params[8] || 0, 10),
+      time_spent_seconds: parseInt(params[9] || 0, 10),
+      explanation: params[10] || '',
+      created_at: new Date().toISOString(),
+    };
+    inMemoryAssessmentAnswers.push(answer);
+    return { rows: [{ ...answer }] };
+  }
+
+  // 52. SELECT ... FROM assessment_answers
+  if (normalized.includes('from assessment_answers')) {
+    if (normalized.includes('assessment_id = $1')) {
+      const list = inMemoryAssessmentAnswers.filter(a => a.assessment_id === params[0]);
+      return { rows: list.map(a => ({ ...a })) };
+    }
+    return { rows: inMemoryAssessmentAnswers.map(a => ({ ...a })) };
   }
 
   return { rows: [] };

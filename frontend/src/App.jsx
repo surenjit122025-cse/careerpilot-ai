@@ -16,6 +16,7 @@ import Resume from './pages/student/Resume';
 import CareerRecommendations from './pages/student/CareerRecommendations';
 import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
 import Roadmap from './pages/student/Roadmap';
+import Assessments from './pages/student/Assessments';
 
 export default function App() {
   return (
@@ -117,8 +118,7 @@ export default function App() {
             {/* 2. Resume */}
             <Route path="resume" element={<Resume />} />
 
-            {/* 3. Career */}
-            {/* 3. Career Recommendations & Skill-Gap Analysis (Phase 8) */}
+            {/* 3. Career Recommendations (Phase 8) */}
             <Route path="careers" element={<CareerRecommendations />} />
             <Route path="career" element={<CareerRecommendations />} />
 
@@ -128,7 +128,11 @@ export default function App() {
             {/* 5. Roadmap (Phase 10 Personalized Learning Roadmap) */}
             <Route path="roadmap" element={<Roadmap />} />
 
-            {/* 6. Projects */}
+            {/* 6. Skill Assessments (Phase 11 Skill Assessment Engine) */}
+            <Route path="assessments" element={<Assessments />} />
+            <Route path="assessment" element={<Assessments />} />
+
+            {/* 7. Projects */}
             <Route
               path="projects"
               element={
@@ -140,7 +144,7 @@ export default function App() {
               }
             />
 
-            {/* 7. Jobs */}
+            {/* 8. Jobs */}
             <Route
               path="jobs"
               element={
@@ -152,7 +156,7 @@ export default function App() {
               }
             />
 
-            {/* 8. Applications */}
+            {/* 9. Applications */}
             <Route
               path="applications"
               element={
@@ -164,7 +168,7 @@ export default function App() {
               }
             />
 
-            {/* 9. Interviews */}
+            {/* 10. Interviews */}
             <Route
               path="interviews"
               element={
@@ -176,7 +180,7 @@ export default function App() {
               }
             />
 
-            {/* 10. AI Assistant */}
+            {/* 11. AI Assistant */}
             <Route
               path="assistant"
               element={
@@ -188,7 +192,7 @@ export default function App() {
               }
             />
 
-            {/* 11. Analytics */}
+            {/* 12. Analytics */}
             <Route
               path="analytics"
               element={
@@ -200,10 +204,10 @@ export default function App() {
               }
             />
 
-            {/* 12. Profile */}
+            {/* 13. Profile */}
             <Route path="profile" element={<ProfilePage />} />
 
-            {/* 13. Settings */}
+            {/* 14. Settings */}
             <Route
               path="settings"
               element={

@@ -78,6 +78,12 @@ export const SEED_SKILLS = [
   { id: 'a0000011-0000-0000-0000-000000000003', name: 'Team Collaboration', category: 'Soft Skills', description: 'Cross-functional teamwork, constructive code reviews, and pair programming' },
   { id: 'a0000011-0000-0000-0000-000000000004', name: 'Critical Thinking', category: 'Soft Skills', description: 'Evaluating trade-offs, questioning assumptions, and stress-testing hypotheses' },
   { id: 'a0000011-0000-0000-0000-000000000005', name: 'Time Management', category: 'Soft Skills', description: 'Prioritization frameworks, deadline discipline, and focus execution' },
+  // Phase 11 Canonical Assessment Skills & Aliases
+  { id: 'a0000005-0000-0000-0000-000000000010', name: 'Machine Learning', category: 'Artificial Intelligence', description: 'Supervised, unsupervised algorithms, model evaluation, and feature engineering' },
+  { id: 'a0000005-0000-0000-0000-000000000011', name: 'Statistics', category: 'Data & Analytics', description: 'Probability, hypothesis testing, distributions, regression, and inferential statistics' },
+  { id: 'a0000004-0000-0000-0000-000000000010', name: 'DBMS', category: 'Database Systems', description: 'Relational design, normalization, ACID properties, indexing, and transaction management' },
+  { id: 'a0000009-0000-0000-0000-000000000010', name: 'DSA', category: 'Computer Science', description: 'Data structures, complexity analysis, algorithmic optimization, and recursion' },
+  { id: 'a0000009-0000-0000-0000-000000000011', name: 'Git', category: 'Software Engineering', description: 'Version control workflows, commit history, merge conflicts, and branching' },
 ];
 
 export const SEED_CAREER_ROLES = [
