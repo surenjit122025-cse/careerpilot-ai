@@ -166,7 +166,7 @@ export async function getAllBenchmarkRolesWithSkills() {
 /**
  * Local deterministic scoring fallback engine mirroring the FastAPI ML model
  */
-function calculateLocalRecommendations(candidateInput, benchmarkRoles) {
+export function calculateLocalRecommendations(candidateInput, benchmarkRoles) {
   const candidateSkillsMap = new Map();
   for (const s of candidateInput.skills) {
     candidateSkillsMap.set(normalizeToken(s.name), s);

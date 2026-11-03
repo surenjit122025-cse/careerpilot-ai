@@ -201,7 +201,13 @@ export const adminService = {
       }
 
       return {
-        ...u,
+        id: u.id,
+        email: u.email,
+        role: u.role,
+        is_active: u.is_active,
+        is_verified: u.is_verified,
+        created_at: u.created_at,
+        updated_at: u.updated_at,
         full_name: fullName,
         details,
       };
@@ -238,7 +244,9 @@ export const adminService = {
       throw err;
     }
 
-    const user = userRes.rows[0];
+    const user = { ...userRes.rows[0] };
+    delete user.password;
+    delete user.password_hash;
     let profile = null;
 
     if (user.role === 'STUDENT') {

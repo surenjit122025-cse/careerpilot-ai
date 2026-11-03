@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import apiRoutes from './routes/index.js';
+import { apiLimiter } from './middleware/rateLimiter.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { testConnection } from './config/db.js';
 
@@ -38,7 +39,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // Mount modular API routes
-app.use('/api', apiRoutes);
+app.use('/api', apiLimiter, apiRoutes);
 
 // 404 Handler for undefined routes
 app.use(notFoundHandler);

@@ -17,6 +17,7 @@ import adminRoutes from './admin.routes.js';
 import notificationRoutes from './notification.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { testLimiter } from '../middleware/rateLimiter.js';
 import { sendSuccess } from '../utils/response.js';
 
 const router = Router();
@@ -59,6 +60,19 @@ router.get('/recruiter-only', authenticate, authorize('RECRUITER'), (req, res) =
 
 router.get('/admin-only', authenticate, authorize('ADMIN'), (req, res) => {
   sendSuccess(res, 'Access granted to admin-only route', { user: req.user });
+});
+
+// Rate limiting security test endpoint (triggers 429 when max is exceeded)
+router.get('/rate-limit-test', testLimiter, (req, res) => {
+  sendSuccess(res, 'Request within rate limit', { timestamp: new Date().toISOString() });
+});
+
+// Server error handling test endpoint (triggers 500 through global errorHandler)
+router.get('/error-test', (req, res, next) => {
+  const err = new Error('Simulated internal server error');
+  err.statusCode = 500;
+  err.errorCode = 'INTERNAL_SERVER_ERROR';
+  next(err);
 });
 
 export default router;
