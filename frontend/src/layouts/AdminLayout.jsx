@@ -1,3 +1,4 @@
+import Logo from '../components/common/Logo';
 import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -76,11 +77,7 @@ export default function AdminLayout() {
         <div className="p-5 space-y-6">
           {/* Brand Identity */}
           <div className="flex items-center justify-between">
-            <img
-              src="/logo.png"
-              alt="CareerPilot AI"
-              className="h-8 w-auto max-w-[150px] rounded-lg object-contain"
-            />
+            <Logo className="h-7 w-auto" />
             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
               Admin
             </span>

@@ -1,3 +1,4 @@
+import Logo from '../components/common/Logo';
 import { useState, useEffect, useCallback } from 'react';
 import { NavLink, Outlet, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -133,11 +134,7 @@ export default function StudentLayout() {
         {/* Top Header in Sidebar */}
         <div className="p-5 border-b border-slate-800/80 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
-            <img
-              src="/logo.png"
-              alt="CareerPilot AI"
-              className="h-8 w-auto max-w-[150px] rounded-lg object-contain shadow-md shadow-indigo-500/10 group-hover:scale-105 transition-transform"
-            />
+            <Logo className="h-7 w-auto hover:opacity-90 transition-opacity" />
           </Link>
 
           <button

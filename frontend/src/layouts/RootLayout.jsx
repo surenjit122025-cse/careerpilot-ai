@@ -1,3 +1,4 @@
+import Logo from '../components/common/Logo';
 import { Outlet, Link, NavLink, useNavigate } from 'react-router-dom';
 import { Compass, Sparkles, ArrowUpRight, LogOut, User, Building, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -62,11 +63,7 @@ export default function RootLayout() {
       <header className="sticky top-0 z-50 backdrop-blur-md bg-slate-950/80 border-b border-slate-800/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center space-x-3 group">
-            <img
-              src="/logo.png"
-              alt="CareerPilot AI"
-              className="h-9 w-auto max-w-[160px] rounded-lg object-contain shadow-md shadow-indigo-500/10 group-hover:scale-105 transition-transform duration-200"
-            />
+            <Logo className="h-7 sm:h-8 w-auto hover:opacity-90 transition-opacity" />
           </Link>
 
           {/* Dynamic Role Navigation */}

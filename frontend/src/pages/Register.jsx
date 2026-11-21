@@ -1,3 +1,4 @@
+import Logo from '../components/common/Logo';
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -61,7 +62,7 @@ export default function Register() {
         className="w-full max-w-lg bg-slate-900/80 border border-slate-800 backdrop-blur-md rounded-2xl p-8 shadow-2xl space-y-6"
       >
         <div className="text-center space-y-2">
-          <img src="/logo.png" alt="CareerPilot AI" className="h-12 w-auto max-w-[220px] mx-auto rounded-xl object-contain shadow-lg shadow-indigo-500/10 mb-1" />
+          <Logo className="h-10 w-auto mx-auto mb-2" />
           <h1 className="text-2xl font-bold text-white tracking-tight">Create Your Account</h1>
           <p className="text-xs text-slate-400">Join CareerPilot AI and accelerate your professional career</p>
         </div>
