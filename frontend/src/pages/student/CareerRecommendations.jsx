@@ -635,7 +635,7 @@ export default function CareerRecommendations() {
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2 text-indigo-700 dark:text-indigo-300 font-bold text-sm">
                     <BookOpen className="w-4 h-4" />
-                    <span>Personalized Learning Roadmap Engine (Phase 9 Milestone)</span>
+                    <span>Personalized Learning Roadmap Engine</span>
                   </div>
                   <p className="text-xs text-gray-600 dark:text-gray-400 max-w-2xl">
                     In the next phase, CareerPilot AI will transform these exact skill gaps into a structured day-by-day learning curriculum with curated resources and milestone checkpoints.
@@ -645,7 +645,7 @@ export default function CareerRecommendations() {
                   disabled
                   className="px-4 py-2 bg-indigo-600/30 text-indigo-400 dark:text-indigo-400 rounded-xl text-xs font-bold cursor-not-allowed whitespace-nowrap"
                 >
-                  Unlocks in Phase 9
+                  Explore Roadmap
                 </button>
               </div>
             </div>

@@ -233,7 +233,7 @@ export default function Roadmap() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
               <Sparkles size={14} />
-              <span>Phase 10 — Personalized Learning Roadmap</span>
+              <span>Personalized Learning Roadmap</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
               {roadmap.title}
@@ -666,7 +666,7 @@ export default function Roadmap() {
                             </p>
                           </div>
                           <span className="text-[11px] text-gray-400 italic">
-                            Skill assessment tests unlock in Phase 11
+                            Skill assessment tests available in Assessments arena
                           </span>
                         </div>
                       )}

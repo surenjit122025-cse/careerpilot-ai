@@ -136,7 +136,7 @@ export default function Projects() {
         <div className="relative z-10 max-w-2xl space-y-4">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold uppercase tracking-wider backdrop-blur-sm">
             <Sparkles size={14} className="text-amber-400" />
-            Phase 12 AI Project Recommendation Engine
+            AI Project Recommendation Engine
           </div>
 
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">

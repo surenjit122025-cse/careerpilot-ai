@@ -168,7 +168,7 @@ export default function SkillGapAnalysis() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-400/30">
               <Sparkles size={14} />
-              <span>Phase 9 — Skill Gap Analysis Engine</span>
+              <span>Skill Gap & Competency Engine</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
               Skill Gap & Dependency Architecture

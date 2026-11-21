@@ -72,9 +72,7 @@ export default function Dashboard() {
           </div>
           <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
             Recruiter Talent Dashboard
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-              Phase 17
-            </span>
+            
           </h1>
           <p className="text-sm text-slate-400">
             Monitor requisition pipelines, active applicants, and qualification-ranked candidate matches.

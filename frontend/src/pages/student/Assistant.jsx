@@ -390,9 +390,7 @@ export default function Assistant() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-white">Career Strategy Co-pilot</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  Phase 16
-                </span>
+                
               </div>
               <p className="text-xs text-slate-400">
                 Trained on your complete career profile, roadmap, assessments, and interview performance.
@@ -625,7 +623,7 @@ export default function Assistant() {
 
             <div className="flex items-center justify-between text-[11px] text-slate-400 px-2">
               <span>💡 Connected to your live profile, resume, roadmap, assessments, and interview results.</span>
-              <span>CareerPilot AI Phase 16</span>
+              <span>CareerPilot AI Assistant</span>
             </div>
           </div>
         </div>

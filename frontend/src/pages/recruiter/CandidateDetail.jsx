@@ -367,7 +367,7 @@ export default function CandidateDetail() {
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h2 className="text-base font-bold text-white flex items-center gap-2">
                 <Award className="w-4 h-4 text-indigo-400" />
-                Verified Skill Assessments (Phase 11)
+                Verified Skill Assessments
               </h2>
               <span className="text-xs font-semibold text-indigo-400">
                 {assessments.length} Completed

@@ -254,7 +254,7 @@ export default function Resume() {
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold mb-2">
             <Sparkles size={14} className="text-blue-600 dark:text-blue-400" />
-            Phase 6 • Reliable File Engine
+            AI Resume Analyzer & Parser
           </div>
           <h1 className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
             Resume Engine & Parser

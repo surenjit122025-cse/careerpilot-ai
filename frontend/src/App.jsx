@@ -69,7 +69,7 @@ export default function App() {
               element={
                 <PlaceholderPage
                   title="Career Roles Catalog"
-                  phase="Phase 2 Taxonomy"
+                  phase="Career Explorer"
                   description="Explore canonical tech roles with demanded skills, salary ranges, and market demand index."
                 />
               }
@@ -181,7 +181,7 @@ export default function App() {
               element={
                 <PlaceholderPage
                   title="Account & Security Settings"
-                  phase="Phase 3 (Settings)"
+                  phase="Account Settings"
                   description="Password update, security tokens, session management, and notification preferences."
                 />
               }

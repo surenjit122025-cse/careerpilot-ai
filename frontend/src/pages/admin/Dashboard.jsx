@@ -74,9 +74,7 @@ export default function Dashboard() {
           </div>
           <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
             Admin Governance Dashboard
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-              Phase 18
-            </span>
+            
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             Real-time platform metrics, user distribution, talent application funnels, and content moderation.

@@ -333,9 +333,7 @@ export default function Interviews() {
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
                   AI Mock Interview System
-                  <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    Phase 15
-                  </span>
+                  
                 </h1>
                 <p className="text-sm text-slate-400">
                   Adaptive AI interviews with instant 7-dimension rubric feedback and final analytics.
