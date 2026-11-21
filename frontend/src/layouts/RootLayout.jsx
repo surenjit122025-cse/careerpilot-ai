@@ -65,7 +65,7 @@ export default function RootLayout() {
             <img
               src="/logo.png"
               alt="CareerPilot AI"
-              className="w-10 h-10 rounded-xl object-contain shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform duration-200"
+              className="h-9 w-auto max-w-[160px] rounded-lg object-contain shadow-md shadow-indigo-500/10 group-hover:scale-105 transition-transform duration-200"
             />
             <div>
               <div className="font-bold tracking-tight text-white flex items-center gap-1.5 text-base sm:text-lg">

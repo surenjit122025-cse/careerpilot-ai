@@ -136,7 +136,7 @@ export default function StudentLayout() {
             <img
               src="/logo.png"
               alt="CareerPilot AI"
-              className="w-9 h-9 rounded-xl object-contain shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform"
+              className="h-8 w-auto max-w-[150px] rounded-lg object-contain shadow-md shadow-indigo-500/10 group-hover:scale-105 transition-transform"
             />
             <div>
               <span className="font-bold text-white tracking-tight flex items-center gap-1 text-sm">

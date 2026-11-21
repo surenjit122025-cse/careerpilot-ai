@@ -79,7 +79,7 @@ export default function AdminLayout() {
             <img
               src="/logo.png"
               alt="CareerPilot AI"
-              className="w-10 h-10 rounded-xl object-contain shadow-lg shadow-rose-500/20"
+              className="h-8 w-auto max-w-[150px] rounded-lg object-contain"
             />
             <div>
               <div className="font-bold text-white text-base tracking-tight flex items-center gap-1.5">

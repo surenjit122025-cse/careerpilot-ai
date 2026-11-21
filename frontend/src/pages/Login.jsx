@@ -41,7 +41,7 @@ export default function Login() {
         className="w-full max-w-md bg-slate-900/80 border border-slate-800 backdrop-blur-md rounded-2xl p-8 shadow-2xl shadow-indigo-500/5 space-y-6"
       >
         <div className="text-center space-y-2">
-          <img src="/logo.png" alt="CareerPilot AI" className="w-16 h-16 mx-auto rounded-2xl object-contain shadow-lg shadow-indigo-500/20" />
+          <img src="/logo.png" alt="CareerPilot AI" className="h-12 w-auto max-w-[220px] mx-auto rounded-xl object-contain shadow-lg shadow-indigo-500/10" />
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-medium">
             <Sparkles className="w-3.5 h-3.5" />
             CareerPilot AI
