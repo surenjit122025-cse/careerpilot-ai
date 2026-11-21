@@ -73,21 +73,15 @@ export default function RecruiterLayout() {
       >
         <div className="p-5 space-y-6">
           {/* Brand */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between">
             <img
               src="/logo.png"
               alt="CareerPilot AI"
               className="h-8 w-auto max-w-[150px] rounded-lg object-contain"
             />
-            <div>
-              <div className="font-bold text-white text-base tracking-tight flex items-center gap-1.5">
-                {APP_NAME}
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  Hiring
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 font-medium">Recruiter Talent Portal</p>
-            </div>
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+              Hiring
+            </span>
           </div>
 
           {/* Navigation Links */}

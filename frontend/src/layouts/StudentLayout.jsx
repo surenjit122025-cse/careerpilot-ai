@@ -138,15 +138,6 @@ export default function StudentLayout() {
               alt="CareerPilot AI"
               className="h-8 w-auto max-w-[150px] rounded-lg object-contain shadow-md shadow-indigo-500/10 group-hover:scale-105 transition-transform"
             />
-            <div>
-              <span className="font-bold text-white tracking-tight flex items-center gap-1 text-sm">
-                {APP_NAME}
-                <Sparkles className="w-3 h-3 text-indigo-400" />
-              </span>
-              <span className="text-[10px] text-slate-500 block uppercase font-mono font-medium">
-                Personal Career OS
-              </span>
-            </div>
           </Link>
 
           <button

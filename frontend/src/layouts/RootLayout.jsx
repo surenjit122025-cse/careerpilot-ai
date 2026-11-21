@@ -67,15 +67,6 @@ export default function RootLayout() {
               alt="CareerPilot AI"
               className="h-9 w-auto max-w-[160px] rounded-lg object-contain shadow-md shadow-indigo-500/10 group-hover:scale-105 transition-transform duration-200"
             />
-            <div>
-              <div className="font-bold tracking-tight text-white flex items-center gap-1.5 text-base sm:text-lg">
-                {APP_NAME}
-                <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              </div>
-              <div className="text-[11px] text-slate-400 hidden sm:block -mt-1 font-mono">
-                {APP_TAGLINE}
-              </div>
-            </div>
           </Link>
 
           {/* Dynamic Role Navigation */}
