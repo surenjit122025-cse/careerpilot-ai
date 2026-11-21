@@ -42,10 +42,6 @@ export default function Login() {
       >
         <div className="text-center space-y-2">
           <img src="/logo.png" alt="CareerPilot AI" className="h-12 w-auto max-w-[220px] mx-auto rounded-xl object-contain shadow-lg shadow-indigo-500/10" />
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-medium">
-            <Sparkles className="w-3.5 h-3.5" />
-            CareerPilot AI
-          </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Welcome Back</h1>
           <p className="text-xs text-slate-400">Sign in to your personal career operating system</p>
         </div>
