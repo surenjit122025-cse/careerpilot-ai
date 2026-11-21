@@ -119,7 +119,7 @@ export default function App() {
             <Route path="recruiter/company" element={<RecruiterDashboard />} />
           </Route>
 
-          {/* SaaS Student Suite under StudentLayout (Sidebar Navigation) */}
+          {/* Student Portal under StudentLayout (Sidebar Navigation) */}
           <Route
             element={
               <ProtectedRoute allowedRoles={['STUDENT']}>

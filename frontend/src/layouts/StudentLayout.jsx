@@ -147,9 +147,6 @@ export default function StudentLayout() {
 
         {/* Navigation Links */}
         <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
-          <span className="px-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
-            Student Suite
-          </span>
           {SIDEBAR_LINKS.map((link) => {
             const Icon = link.icon;
             const isActive = location.pathname === link.path;
