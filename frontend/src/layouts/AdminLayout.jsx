@@ -33,20 +33,10 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('careerpilot_theme') === 'light' ? false : true;
-  });
+  const { isDark, toggleTheme } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('careerpilot_theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('careerpilot_theme', 'light');
-    }
-  }, [darkMode]);
+  
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -86,9 +76,11 @@ export default function AdminLayout() {
         <div className="p-5 space-y-6">
           {/* Brand Identity */}
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-gradient-to-tr from-rose-500 to-indigo-600 text-white shadow-lg shadow-rose-500/20">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="CareerPilot AI"
+              className="w-10 h-10 rounded-xl object-contain shadow-lg shadow-rose-500/20"
+            />
             <div>
               <div className="font-bold text-white text-base tracking-tight flex items-center gap-1.5">
                 {APP_NAME}
@@ -140,11 +132,11 @@ export default function AdminLayout() {
             </div>
 
             <button
-              onClick={() => setDarkMode(!darkMode)}
+              onClick={toggleTheme}
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               title="Toggle theme"
             >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
             </button>
           </div>
 

@@ -1,6 +1,7 @@
 import { Outlet, Link, NavLink, useNavigate } from 'react-router-dom';
 import { Compass, Sparkles, ArrowUpRight, LogOut, User, Building, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { APP_NAME, APP_TAGLINE } from '../utils/constants';
 
 export default function RootLayout() {
@@ -57,32 +58,15 @@ export default function RootLayout() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
-      {/* Top Banner */}
-      <div className="bg-gradient-to-r from-indigo-900/60 via-purple-900/50 to-slate-900/60 border-b border-indigo-500/20 px-4 py-2 text-xs flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            Phase 4 Active
-          </span>
-          <span className="text-slate-300">
-            Student Profile & Multi-Step Onboarding Engine Implemented
-          </span>
-        </div>
-        <div className="hidden sm:flex items-center space-x-4 text-slate-400 text-[11px]">
-          <span>Role: <strong className="text-indigo-400">{user ? userRole : 'GUEST'}</strong></span>
-          <span>•</span>
-          <span>5-Step Onboarding</span>
-          <span>•</span>
-          <span>Normalized Skills Taxonomy</span>
-        </div>
-      </div>
-
       {/* Primary Navigation Bar */}
       <header className="sticky top-0 z-50 backdrop-blur-md bg-slate-950/80 border-b border-slate-800/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center space-x-3 group">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform duration-200">
-              <Compass className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="CareerPilot AI"
+              className="w-10 h-10 rounded-xl object-contain shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform duration-200"
+            />
             <div>
               <div className="font-bold tracking-tight text-white flex items-center gap-1.5 text-base sm:text-lg">
                 {APP_NAME}
@@ -170,13 +154,9 @@ export default function RootLayout() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-8 text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center space-x-2">
-            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>CareerPilot AI Personal Career Operating System</span>
-          </div>
-          <div>Built with React 19, Node.js Express, FastAPI, and PostgreSQL 16</div>
+      <footer className="border-t border-slate-900 bg-slate-950 py-5 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+          <span>🤖 2026 CareerPilot AI © All rights reserved</span>
         </div>
       </footer>
     </div>

@@ -94,10 +94,7 @@ export default function Dashboard() {
             <h1 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
               Welcome back, {studentName}!
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold">
-              Pro Student OS
-            </span>
-          </div>
+            </div>
 
           <p className="text-xs sm:text-sm text-slate-400">
             {profile?.college

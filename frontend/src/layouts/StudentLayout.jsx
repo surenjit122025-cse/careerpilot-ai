@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { NavLink, Outlet, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   LayoutDashboard,
   FileText,
@@ -132,9 +133,11 @@ export default function StudentLayout() {
         {/* Top Header in Sidebar */}
         <div className="p-5 border-b border-slate-800/80 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform">
-              <Compass className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="CareerPilot AI"
+              className="w-9 h-9 rounded-xl object-contain shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform"
+            />
             <div>
               <span className="font-bold text-white tracking-tight flex items-center gap-1 text-sm">
                 {APP_NAME}
@@ -235,7 +238,6 @@ export default function StudentLayout() {
 
             {/* Breadcrumb / Current View */}
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 hidden sm:inline">Student OS /</span>
               <h2 className="text-sm font-bold text-white tracking-tight">{currentRouteName}</h2>
             </div>
           </div>

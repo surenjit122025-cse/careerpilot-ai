@@ -60,7 +60,8 @@ export default function Register() {
         transition={{ duration: 0.4 }}
         className="w-full max-w-lg bg-slate-900/80 border border-slate-800 backdrop-blur-md rounded-2xl p-8 shadow-2xl space-y-6"
       >
-        <div className="text-center space-y-1">
+        <div className="text-center space-y-2">
+          <img src="/logo.png" alt="CareerPilot AI" className="w-16 h-16 mx-auto rounded-2xl object-contain shadow-lg shadow-indigo-500/20 mb-1" />
           <h1 className="text-2xl font-bold text-white tracking-tight">Create Your Account</h1>
           <p className="text-xs text-slate-400">Join CareerPilot AI and accelerate your professional career</p>
         </div>

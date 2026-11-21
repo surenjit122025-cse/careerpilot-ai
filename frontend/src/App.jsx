@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import RootLayout from './layouts/RootLayout';
 import StudentLayout from './layouts/StudentLayout';
 import RecruiterLayout from './layouts/RecruiterLayout';
@@ -40,7 +41,8 @@ import AdminModeration from './pages/admin/Moderation';
 
 export default function App() {
   return (
-    <AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
       <BrowserRouter>
         <Routes>
           {/* Public / Landing Page Routes under RootLayout */}
@@ -200,5 +202,6 @@ export default function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </ThemeProvider>
   );
 }
