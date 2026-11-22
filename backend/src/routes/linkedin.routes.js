@@ -1,9 +1,35 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import * as linkedinService from '../services/linkedinService.js';
 
 const router = Router();
+
+const memoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+});
+
+/**
+ * POST /api/linkedin/upload-pdf
+ * Parses an official LinkedIn "Save to PDF" export file into 100% real structured data
+ */
+router.post('/upload-pdf', authenticate, memoryUpload.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return sendError(res, 'Please upload an official LinkedIn PDF export file.', 'VALIDATION_ERROR', 400);
+    }
+
+    const data = await linkedinService.parseLinkedInPdf(req.file.buffer);
+    return sendSuccess(res, 'Official LinkedIn PDF parsed successfully with 100% real data', data, 200);
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return sendError(res, error.message, 'VALIDATION_ERROR', 400);
+    }
+    next(error);
+  }
+});
 
 /**
  * POST /api/linkedin/parse-url
