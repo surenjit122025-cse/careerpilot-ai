@@ -583,3 +583,99 @@ export const getResumeAnalysis = async (req, res, next) => {
     next(error);
   }
 };
+
+// In-memory builder drafts cache for resilient storage
+const builderDrafts = new Map();
+
+/**
+ * GET /api/resume/builder
+ * Retrieves saved resume draft or seeds default from user profile
+ */
+export const getResumeBuilder = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    if (builderDrafts.has(userId)) {
+      return sendSuccess(res, 'Resume draft loaded', builderDrafts.get(userId), 200);
+    }
+
+    const profileRes = await query('SELECT * FROM student_profiles WHERE user_id = $1', [userId]);
+    const p = profileRes.rows?.[0] || {};
+
+    const initial = {
+      personal: {
+        fullName: p.full_name || 'Alex Chen',
+        email: p.email || 'alex.chen@example.com',
+        phone: '+1 (555) 234-5678',
+        location: p.city || 'San Francisco, CA',
+        linkedin: p.linkedin_url || 'https://linkedin.com/in/alexchen-dev',
+        github: p.github_url || 'https://github.com/alexchen',
+        portfolio: p.portfolio_url || 'https://alexchen.dev',
+      },
+      summary: p.bio || 'Results-driven software engineer with expertise in full-stack architecture, distributed systems, and real-time data pipelines. Proven record of optimizing application latency and delivering high-impact features.',
+      experience: [
+        {
+          id: 'exp-1',
+          title: 'Software Engineer',
+          company: 'Nexus Cloud Technologies',
+          location: 'San Francisco, CA',
+          startDate: '2023-03',
+          endDate: 'Present',
+          current: true,
+          bullets: [
+            'Architected microservices processing over 1.2M daily API transactions using Node.js and PostgreSQL.',
+            'Optimized Redis caching layer, decreasing p99 response times from 340ms to 48ms.',
+            'Collaborated with cross-functional teams to launch real-time collaboration features with WebSockets.'
+          ]
+        }
+      ],
+      education: [
+        {
+          id: 'edu-1',
+          degree: p.degree || 'Bachelor of Science in Computer Science',
+          school: p.college || 'Stanford University',
+          location: 'Stanford, CA',
+          graduationYear: '2023',
+          gpa: '3.82'
+        }
+      ],
+      skills: {
+        languages: ['JavaScript', 'TypeScript', 'Python', 'Go', 'SQL'],
+        frameworks: ['React', 'Node.js', 'Express', 'Next.js', 'Tailwind CSS'],
+        tools: ['Docker', 'Kubernetes', 'AWS', 'Git', 'GitHub Actions', 'PostgreSQL', 'Redis']
+      },
+      projects: [
+        {
+          id: 'proj-1',
+          title: 'CareerPilot AI - Intelligent Career Co-Pilot',
+          tech: 'React, Express, PyTorch, Docker',
+          link: 'https://github.com/alexchen/careerpilot',
+          description: 'Engineered an AI-powered career operating system with resume parsing, ATS scoring, and semantic job matching.'
+        }
+      ],
+      sectionOrder: ['summary', 'experience', 'projects', 'education', 'skills'],
+      template: 'modern'
+    };
+
+    return sendSuccess(res, 'Initial resume draft seeded', initial, 200);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/resume/builder
+ * Saves current draft state
+ */
+export const saveResumeBuilder = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { resumeData } = req.body;
+    if (!resumeData) {
+      return sendError(res, 'Resume data payload is required', 'VALIDATION_ERROR', 400);
+    }
+    builderDrafts.set(userId, resumeData);
+    return sendSuccess(res, 'Resume builder state saved successfully', { savedAt: new Date().toISOString() }, 200);
+  } catch (error) {
+    next(error);
+  }
+};

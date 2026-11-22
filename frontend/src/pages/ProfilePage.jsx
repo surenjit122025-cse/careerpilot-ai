@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { profileService } from '../services/profileService';
 import { useAuth } from '../context/AuthContext';
+import LinkedInImportModal from '../components/profile/LinkedInImportModal';
+import LinkedInIcon from '../components/common/LinkedInIcon';
 
 const PROFICIENCY_OPTIONS = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
@@ -48,6 +50,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Form State
@@ -306,6 +309,15 @@ export default function ProfilePage() {
           >
             <Code className="w-4 h-4" />
             <span>Skills Inventory ({skills.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsLinkedInModalOpen(true)}
+            className="ml-auto px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0077b5] hover:bg-[#006097] text-white flex items-center gap-2 shadow-md shadow-blue-500/20 transition"
+          >
+            <LinkedInIcon className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Import LinkedIn</span>
           </button>
         </div>
       </div>
@@ -711,6 +723,12 @@ export default function ProfilePage() {
           </div>
         </div>
       )}
+      {/* LinkedIn Import Modal */}
+      <LinkedInImportModal
+        isOpen={isLinkedInModalOpen}
+        onClose={() => setIsLinkedInModalOpen(false)}
+        onImportSuccess={() => loadProfileData()}
+      />
     </div>
   );
 }

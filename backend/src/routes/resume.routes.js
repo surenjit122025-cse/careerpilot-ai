@@ -8,6 +8,8 @@ import {
   analyzeResume,
   improveResumeText,
   getResumeAnalysis,
+  getResumeBuilder,
+  saveResumeBuilder,
 } from '../controllers/resume.controller.js';
 import { handleResumeUpload } from '../middleware/upload.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
@@ -19,6 +21,8 @@ router.use(authenticate);
 router.use(authorize('STUDENT'));
 
 router.post('/upload', handleResumeUpload, uploadResumeFile);
+router.get('/builder', getResumeBuilder);
+router.post('/builder', saveResumeBuilder);
 router.get('/', getResumes);
 router.post('/analyze', analyzeResume);
 router.post('/improve', improveResumeText);

@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
 import { sendEmail } from './emailService.js';
 import { genericNotificationEmail } from './emailTemplates.js';
+import { broadcastToUser } from './websocketService.js';
 
 /**
  * CareerPilot AI - Phase 19 Notification System Service
@@ -91,6 +92,11 @@ export const notificationService = {
       err.statusCode = 404;
       throw err;
     }
+    try {
+      const countRes = await query('SELECT count(*) FROM notifications WHERE user_id = $1 AND is_read = false', [userId]);
+      const unreadCount = parseInt(countRes.rows[0]?.count || 0, 10);
+      broadcastToUser(userId, 'notification:unread_count', { unread_count: unreadCount });
+    } catch {}
     return res.rows[0];
   },
 
@@ -102,6 +108,9 @@ export const notificationService = {
       'UPDATE notifications SET is_read = true, read_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND is_read = false',
       [userId]
     );
+    try {
+      broadcastToUser(userId, 'notification:unread_count', { unread_count: 0 });
+    } catch {}
     return { success: true, message: 'All notifications marked as read', unread_count: 0 };
   },
 
@@ -222,6 +231,16 @@ export const notificationService = {
         [userId, title, message, type, effectiveChannel, action_url, JSON.stringify(metadata)]
       );
       created = res.rows[0];
+
+      // Real-time WebSocket push for instant badge & popup
+      try {
+        broadcastToUser(userId, 'notification:new', created);
+        const countRes = await query('SELECT count(*) FROM notifications WHERE user_id = $1 AND is_read = false', [userId]);
+        const unreadCount = parseInt(countRes.rows[0]?.count || 0, 10);
+        broadcastToUser(userId, 'notification:unread_count', { unread_count: unreadCount });
+      } catch (err) {
+        logger.warn('Failed to broadcast real-time notification', { error: err.message });
+      }
     }
 
     // 3. Dispatch simulated email if channel includes EMAIL

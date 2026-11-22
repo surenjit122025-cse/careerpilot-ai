@@ -22,14 +22,27 @@ import {
 import toast from 'react-hot-toast';
 import { recruiterService } from '../../services/recruiterService';
 import { SkeletonStats, SkeletonList } from '../../components/common/SkeletonLoader';
+import { useWebSocket } from '../../context/WebSocketContext';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { connected: wsConnected, subscribe } = useWebSocket();
 
   useEffect(() => {
     loadDashboard();
-  }, []);
+
+    const unsubNew = subscribe('applicant:new', () => {
+      loadDashboard();
+    });
+    const unsubStatus = subscribe('applicant:status_change', () => {
+      loadDashboard();
+    });
+    return () => {
+      unsubNew();
+      unsubStatus();
+    };
+  }, [subscribe]);
 
   const loadDashboard = async () => {
     try {
@@ -71,9 +84,14 @@ export default function Dashboard() {
             <span>•</span>
             <span>{data?.recruiter?.designation || 'Talent Acquisition'}</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
-            Recruiter Talent Dashboard
-            
+          <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex flex-wrap items-center gap-2.5">
+            <span>Recruiter Talent Dashboard</span>
+            {wsConnected && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Live Feed
+              </span>
+            )}
           </h1>
           <p className="text-sm text-slate-400">
             Monitor requisition pipelines, active applicants, and qualification-ranked candidate matches.

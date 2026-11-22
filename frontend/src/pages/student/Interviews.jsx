@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { interviewService } from '../../services/interviewService';
+import { useWebSocket } from '../../context/WebSocketContext';
 
 const INTERVIEW_TYPE_DETAILS = [
   {
@@ -104,6 +105,9 @@ const RUBRIC_NAMES = {
 };
 
 export default function Interviews() {
+  const { connected: wsConnected, send, subscribe } = useWebSocket();
+  const [liveStreamFeedback, setLiveStreamFeedback] = useState(null);
+
   // Navigation & View Mode: 'SETUP' | 'ARENA' | 'REPORT' | 'HISTORY'
   const [viewMode, setViewMode] = useState('SETUP');
   const [loading, setLoading] = useState(false);
@@ -182,6 +186,18 @@ export default function Interviews() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
+  useEffect(() => {
+    if (activeSession?.interview_id && viewMode === 'ARENA') {
+      send('interview:join', { interviewId: activeSession.interview_id });
+      const unsub = subscribe('interview:ai_evaluation', (evalData) => {
+        setLiveStreamFeedback(evalData);
+      });
+      return () => {
+        unsub();
+      };
+    }
+  }, [activeSession?.interview_id, viewMode, send, subscribe]);
+
   // 1. Handle Start Interview
   const handleStartInterview = async () => {
     try {
@@ -211,6 +227,9 @@ export default function Interviews() {
 
     try {
       setSubmittingAnswer(true);
+      try {
+        send('interview:answer_stream', { text: studentAnswer, isFinal: true });
+      } catch {}
       const res = await interviewService.submitAnswer(activeSession.interview_id, {
         question_index: currentQuestion.question_index,
         answer: studentAnswer,
@@ -584,7 +603,7 @@ export default function Interviews() {
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
                   <span className="text-xs uppercase tracking-wider font-bold text-emerald-400">
-                    Live Session
+                    {wsConnected ? 'Live Real-Time Stream' : 'Live Session'}
                   </span>
                 </div>
                 <div className="h-4 w-px bg-slate-700" />

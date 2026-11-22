@@ -31,11 +31,13 @@ import {
 import { Toaster } from 'react-hot-toast';
 import { APP_NAME } from '../utils/constants';
 import { notificationService } from '../services/notificationService';
+import { useWebSocket } from '../context/WebSocketContext';
 
 const SIDEBAR_LINKS = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { name: 'Notifications', path: '/notifications', icon: Bell },
   { name: 'Resume', path: '/resume', icon: FileText },
+  { name: 'Resume Builder', path: '/resume-builder', icon: Sparkles },
   { name: 'Career', path: '/careers', icon: Target },
   { name: 'Skills', path: '/skills', icon: Award },
   { name: 'Roadmap', path: '/roadmap', icon: Map },
@@ -60,6 +62,9 @@ export default function StudentLayout() {
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const { unreadCount: wsUnreadCount, connected: wsConnected } = useWebSocket();
+
+  const effectiveUnread = wsUnreadCount !== null && wsUnreadCount !== undefined ? wsUnreadCount : unreadCount;
 
   // Poll or sync unread notification count
   const fetchUnreadCount = useCallback(async () => {
@@ -229,16 +234,19 @@ export default function StudentLayout() {
 
           {/* Right Action Icons */}
           <div className="flex items-center gap-3">
-            {/* Notification Bell Badge Button */}
+            {/* Notification Bell Badge Button with Real-Time WebSocket Dot */}
             <Link
               to="/notifications"
-              title="Notification Center"
-              className="relative p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition group"
+              title={wsConnected ? 'Notification Center (Real-Time Live)' : 'Notification Center'}
+              className="relative p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition group flex items-center justify-center"
             >
               <Bell className="w-4 h-4 text-slate-300 group-hover:text-indigo-400 transition" />
-              {unreadCount > 0 && (
+              {wsConnected && (
+                <span className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500" title="WebSocket Live Connected" />
+              )}
+              {effectiveUnread > 0 && (
                 <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white shadow-sm shadow-indigo-500 animate-pulse">
-                  {unreadCount > 9 ? '9+' : unreadCount}
+                  {effectiveUnread > 9 ? '9+' : effectiveUnread}
                 </span>
               )}
             </Link>

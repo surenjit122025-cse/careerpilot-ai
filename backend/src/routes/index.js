@@ -16,6 +16,7 @@ import recruiterRoutes from './recruiter.routes.js';
 import adminRoutes from './admin.routes.js';
 import notificationRoutes from './notification.routes.js';
 import analyticsRoutes from './analytics.routes.js';
+import linkedinRoutes from './linkedin.routes.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { testLimiter } from '../middleware/rateLimiter.js';
 import { sendSuccess } from '../utils/response.js';
@@ -48,6 +49,7 @@ router.use('/admin', adminRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/notification', notificationRoutes);
 router.use('/analytics', analyticsRoutes);
+router.use('/linkedin', linkedinRoutes);
 
 // Test endpoints to verify RBAC and Protected routes
 router.get('/protected-test', authenticate, (req, res) => {

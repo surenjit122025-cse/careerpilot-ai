@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { WebSocketProvider } from './context/WebSocketContext';
 import RootLayout from './layouts/RootLayout';
 import StudentLayout from './layouts/StudentLayout';
 import RecruiterLayout from './layouts/RecruiterLayout';
@@ -17,6 +18,7 @@ import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
 import Dashboard from './pages/student/Dashboard';
 import Resume from './pages/student/Resume';
+import ResumeBuilder from './pages/student/ResumeBuilder';
 import CareerRecommendations from './pages/student/CareerRecommendations';
 import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
 import Roadmap from './pages/student/Roadmap';
@@ -44,7 +46,8 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-      <BrowserRouter>
+        <WebSocketProvider>
+          <BrowserRouter>
         <Routes>
           {/* Public / Landing Page Routes under RootLayout */}
           <Route element={<RootLayout />}>
@@ -135,6 +138,7 @@ export default function App() {
 
             {/* 2. Resume */}
             <Route path="resume" element={<Resume />} />
+            <Route path="resume-builder" element={<ResumeBuilder />} />
 
             {/* 3. Career Recommendations (Phase 8) */}
             <Route path="careers" element={<CareerRecommendations />} />
@@ -201,8 +205,9 @@ export default function App() {
             }
           />
         </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+          </BrowserRouter>
+        </WebSocketProvider>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

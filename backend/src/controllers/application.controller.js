@@ -1,9 +1,13 @@
 import * as applicationService from '../services/applicationService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { broadcastToRole } from '../services/websocketService.js';
 
 export const createApplication = async (req, res, next) => {
   try {
     const application = await applicationService.createApplication(req.user.id, req.body);
+    try {
+      broadcastToRole('RECRUITER', 'applicant:new', application);
+    } catch {}
     return sendSuccess(res, 'Job application recorded successfully', application, 201);
   } catch (error) {
     if (error.statusCode === 400 || error.message.includes('required') || error.message.includes('Invalid status')) {
@@ -52,6 +56,9 @@ export const updateApplication = async (req, res, next) => {
       return sendError(res, 'Application ID is required', 'VALIDATION_ERROR', 400);
     }
     const updated = await applicationService.updateApplication(req.user.id, id, req.body);
+    try {
+      broadcastToRole('RECRUITER', 'applicant:status_change', updated);
+    } catch {}
     return sendSuccess(res, 'Job application updated successfully', updated, 200);
   } catch (error) {
     if (error.statusCode === 404 || error.message.includes('not found')) {
