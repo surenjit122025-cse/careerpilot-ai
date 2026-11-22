@@ -14,6 +14,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import PlaceholderPage from './pages/PlaceholderPage';
 import Onboarding from './pages/Onboarding';
 import ProfilePage from './pages/ProfilePage';
+import SettingsPage from './pages/SettingsPage';
 import Dashboard from './pages/student/Dashboard';
 import Resume from './pages/student/Resume';
 import CareerRecommendations from './pages/student/CareerRecommendations';

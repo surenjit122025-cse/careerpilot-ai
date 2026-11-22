@@ -7,6 +7,7 @@ import {
   forgotPassword,
   resetPassword,
   getMe,
+  changePassword,
 } from '../controllers/auth.controller.js';
 import { validateRequest } from '../middleware/validateRequest.js';
 import { authenticate } from '../middleware/auth.middleware.js';
@@ -27,5 +28,6 @@ router.post('/refresh', refresh);
 router.post('/forgot-password', authLimiter, validateRequest(forgotPasswordSchema), forgotPassword);
 router.post('/reset-password', authLimiter, validateRequest(resetPasswordSchema), resetPassword);
 router.get('/me', authenticate, getMe);
+router.post('/change-password', authenticate, changePassword);
 
 export default router;

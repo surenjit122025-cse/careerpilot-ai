@@ -312,3 +312,35 @@ export const getMe = async (req, res, next) => {
     next(error);
   }
 };
+
+export const changePassword = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return sendError(res, 'Current password and new password are required.', 'VALIDATION_ERROR', 400);
+    }
+    if (newPassword.length < 8) {
+      return sendError(res, 'New password must be at least 8 characters long.', 'VALIDATION_ERROR', 400);
+    }
+
+    const userResult = await query('SELECT * FROM users WHERE id = $1', [userId]);
+    const user = userResult.rows[0];
+    if (!user) {
+      return sendError(res, 'User not found.', 'NOT_FOUND', 404);
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!isMatch) {
+      return sendError(res, 'Current password is incorrect.', 'INVALID_CREDENTIALS', 400);
+    }
+
+    const newHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    await query('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, userId]);
+
+    return sendSuccess(res, 'Password updated successfully.', { updated: true }, 200);
+  } catch (error) {
+    next(error);
+  }
+};
