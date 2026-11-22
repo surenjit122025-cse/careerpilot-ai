@@ -1,6 +1,8 @@
 import { query } from '../config/db.js';
 import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
+import { sendEmail } from './emailService.js';
+import { genericNotificationEmail } from './emailTemplates.js';
 
 /**
  * CareerPilot AI - Phase 19 Notification System Service
@@ -236,17 +238,25 @@ export const notificationService = {
    * Email Dispatch Simulator
    */
   sendEmailNotification: async (recipientEmail, { title, message, type }) => {
-    logger.info('📧 [EMAIL DISPATCHED]', {
+    const firstName = recipientEmail.split('@')[0];
+    const result = await sendEmail({
       to: recipientEmail,
       subject: `[CareerPilot AI] ${title}`,
-      type,
-      dispatched_at: new Date().toISOString(),
+      html: genericNotificationEmail({
+        studentName: firstName,
+        title,
+        message,
+        actionUrl: 'http://localhost:5173/notifications',
+        actionLabel: 'View Notification',
+      }),
+      text: `${title}\n\n${message}\n\nVisit: http://localhost:5173/notifications`,
     });
     return {
-      sent: true,
+      sent: result.sent,
       recipient: recipientEmail,
       subject: title,
       timestamp: new Date().toISOString(),
+      resend_id: result.id,
     };
   },
 
