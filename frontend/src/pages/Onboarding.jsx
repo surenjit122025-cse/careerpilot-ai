@@ -875,9 +875,9 @@ export default function Onboarding() {
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 mt-2">
-                      {(formData.preferredLocations || []).map((loc) => (
+                      {(formData.preferredLocations || []).map((loc, idx) => (
                         <span
-                          key={loc}
+                          key={`${loc}-${idx}`}
                           className="px-2.5 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 text-xs flex items-center gap-1.5"
                         >
                           <MapPin className="w-3 h-3 text-slate-400" />

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiClient } from '../services/api';
 import { Mail, ArrowLeft, Send, CheckCircle2, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -20,12 +21,16 @@ export default function ForgotPassword() {
 
     try {
       const res = await apiClient.post('/auth/forgot-password', { email });
-      setMessage(res.data?.message || 'Password reset instructions have been sent.');
+      const msg = res.data?.message || 'Password reset instructions have been sent.';
+      setMessage(msg);
+      toast.success(msg);
       if (res.data?.data?.debugToken) {
         setDebugToken(res.data.data.debugToken);
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to process password reset request.');
+      const errMsg = err.response?.data?.message || 'Failed to process password reset request.';
+      setError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
     }

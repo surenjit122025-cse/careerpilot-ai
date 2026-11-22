@@ -34,6 +34,7 @@ import {
 import toast from 'react-hot-toast';
 import { jobService } from '../../services/jobService';
 import { Link } from 'react-router-dom';
+import { SkeletonCard } from '../../components/common/SkeletonLoader';
 
 const RECOMMENDATION_STYLES = {
   'Strong Match': {
@@ -376,8 +377,8 @@ export default function Jobs() {
               className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
             >
               <option value="all">All Career Roles</option>
-              {availableFilters.roles.map(r => (
-                <option key={r} value={r}>{r}</option>
+              {availableFilters.roles.map((r, i) => (
+                <option key={`r-${r}-${i}`} value={r}>{r}</option>
               ))}
             </select>
           </div>
@@ -390,8 +391,8 @@ export default function Jobs() {
               className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
             >
               <option value="all">All Work Modes</option>
-              {availableFilters.workModes.map(wm => (
-                <option key={wm} value={wm}>{wm}</option>
+              {availableFilters.workModes.map((wm, i) => (
+                <option key={`wm-${wm}-${i}`} value={wm}>{wm}</option>
               ))}
             </select>
           </div>
@@ -404,8 +405,8 @@ export default function Jobs() {
               className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
             >
               <option value="all">All Experience Levels</option>
-              {availableFilters.experienceLevels.map(exp => (
-                <option key={exp} value={exp}>{exp}</option>
+              {availableFilters.experienceLevels.map((exp, i) => (
+                <option key={`exp-${exp}-${i}`} value={exp}>{exp}</option>
               ))}
             </select>
           </div>
@@ -464,20 +465,7 @@ export default function Jobs() {
       {loading ? (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div
-              key={`skel-${i}`}
-              className="animate-pulse rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 space-y-4"
-            >
-              <div className="flex justify-between">
-                <div className="h-12 w-12 rounded-xl bg-slate-200 dark:bg-slate-800" />
-                <div className="h-6 w-24 rounded-full bg-slate-200 dark:bg-slate-800" />
-              </div>
-              <div className="space-y-2">
-                <div className="h-5 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
-              </div>
-              <div className="h-8 rounded bg-slate-200 dark:bg-slate-800" />
-            </div>
+            <SkeletonCard key={`skel-${i}`} />
           ))}
         </div>
       ) : jobs.length === 0 ? (

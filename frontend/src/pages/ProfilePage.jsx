@@ -565,9 +565,9 @@ export default function ProfilePage() {
                 </button>
               </div>
               <div className="flex flex-wrap gap-2 mt-2">
-                {profile.preferredLocations.map((loc) => (
+                {profile.preferredLocations.map((loc, idx) => (
                   <span
-                    key={loc}
+                    key={`${loc}-${idx}`}
                     className="px-3 py-1 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-300 text-xs flex items-center gap-1.5"
                   >
                     <MapPin className="w-3 h-3" />

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
+import { SkeletonStats } from '../../components/common/SkeletonLoader';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
@@ -120,7 +121,10 @@ export default function Dashboard() {
       )}
 
       {/* 7 KPI Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3.5">
+      {loading ? (
+        <SkeletonStats count={7} />
+      ) : null}
+      <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3.5 ${loading ? 'hidden' : ''}`}>
         {/* 1. Total Users */}
         <div className="bg-slate-850 p-4 rounded-2xl border border-slate-800 space-y-2">
           <div className="flex items-center justify-between text-slate-400">

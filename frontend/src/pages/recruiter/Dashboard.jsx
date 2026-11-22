@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { recruiterService } from '../../services/recruiterService';
+import { SkeletonStats, SkeletonList } from '../../components/common/SkeletonLoader';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
@@ -98,6 +99,9 @@ export default function Dashboard() {
       </div>
 
       {/* 5 KPI Metric Cards */}
+      {loading ? (
+        <SkeletonStats count={5} />
+      ) : (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         {/* 1. Active Jobs */}
         <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl p-5 space-y-2">
@@ -159,6 +163,7 @@ export default function Dashboard() {
           <div className="text-[11px] text-slate-400">Offers extended</div>
         </div>
       </div>
+      )}
 
       {/* Main Grid: Top Ranked Candidate Matches & Recent Applications */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -183,7 +188,7 @@ export default function Dashboard() {
           </div>
 
           {loading ? (
-            <div className="text-center py-8 text-xs text-slate-400">Loading ranked candidates...</div>
+            <SkeletonList count={3} />
           ) : data?.top_candidates?.length === 0 ? (
             <div className="text-center py-8 text-xs text-slate-400">
               No candidate matches calculated yet. Post an active requisition to generate rankings.
@@ -267,7 +272,7 @@ export default function Dashboard() {
           </div>
 
           {loading ? (
-            <div className="text-center py-8 text-xs text-slate-400">Loading applications...</div>
+            <SkeletonList count={3} />
           ) : data?.recent_applications?.length === 0 ? (
             <div className="text-center py-8 text-xs text-slate-400">
               No applications submitted yet. Candidate applications will appear here in real time.

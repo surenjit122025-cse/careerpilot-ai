@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { apiClient } from '../services/api';
 import { KeyRound, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -30,6 +31,7 @@ export default function ResetPassword() {
 
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match.');
+      toast.error('Passwords do not match.');
       return;
     }
 
@@ -40,12 +42,16 @@ export default function ResetPassword() {
         newPassword,
       });
 
-      setMessage(res.data?.message || 'Password has been reset successfully.');
+      const msg = res.data?.message || 'Password has been reset successfully.';
+      setMessage(msg);
+      toast.success(msg);
       setTimeout(() => {
         navigate('/login');
       }, 2500);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to reset password. Token may be expired.');
+      const errMsg = err.response?.data?.message || 'Failed to reset password. Token may be expired.';
+      setError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
     }
