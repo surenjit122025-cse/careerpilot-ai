@@ -32,6 +32,9 @@ import {
 import toast from 'react-hot-toast';
 import { interviewService } from '../../services/interviewService';
 import { useWebSocket } from '../../context/WebSocketContext';
+import { useVoiceInterview } from '../../hooks/useVoiceInterview';
+import { InterviewerAudioBadge } from '../../components/interview/InterviewerAudioBadge';
+import { VoiceControls } from '../../components/interview/VoiceControls';
 
 const INTERVIEW_TYPE_DETAILS = [
   {
@@ -149,6 +152,32 @@ export default function Interviews() {
 
   const timerRef = useRef(null);
 
+  // Voice Interview Engine (Speech-to-Text & Text-to-Speech)
+  const voice = useVoiceInterview({
+    onTranscriptChange: (newChunk) => {
+      setStudentAnswer((prev) => {
+        const updated = prev ? `${prev.trim()} ${newChunk}` : newChunk;
+        try {
+          send('interview:answer_stream', { text: updated, isFinal: false });
+        } catch {}
+        return updated;
+      });
+    },
+    onSpeechChunk: (chunk, isFinal) => {
+      try {
+        send('interview:answer_stream', { text: chunk, isFinal });
+      } catch {}
+    },
+    initialAutoRead: false,
+  });
+
+  // Auto-speak new question if candidate enabled auto-read
+  useEffect(() => {
+    if (viewMode === 'ARENA' && currentQuestion?.question && voice.autoReadQuestions) {
+      voice.speakText(currentQuestion.question);
+    }
+  }, [currentQuestion?.question_index, viewMode, voice.autoReadQuestions]);
+
   // Load history on mount
   useEffect(() => {
     loadHistory();
@@ -221,9 +250,12 @@ export default function Interviews() {
   // 2. Handle Submit Answer
   const handleSubmitAnswer = async () => {
     if (!studentAnswer.trim()) {
-      toast.error('Please type your response before submitting.');
+      toast.error('Please type or dictate your response before submitting.');
       return;
     }
+
+    voice.stopListening();
+    voice.stopSpeaking();
 
     try {
       setSubmittingAnswer(true);
@@ -258,6 +290,7 @@ export default function Interviews() {
 
   // 3. Advance from Evaluation Modal
   const handleAdvanceFromModal = () => {
+    voice.stopSpeaking();
     setShowEvaluationModal(false);
     setStudentAnswer('');
     setTimerSeconds(0);
@@ -275,6 +308,8 @@ export default function Interviews() {
     if (!window.confirm('Are you sure you want to conclude this interview session now? A partial report will be generated.')) {
       return;
     }
+    voice.stopListening();
+    voice.stopSpeaking();
     try {
       setLoading(true);
       const report = await interviewService.completeInterview(activeSession.interview_id);
@@ -559,6 +594,26 @@ export default function Interviews() {
                 </div>
               </div>
 
+              {/* Voice Feature Announcement Banner */}
+              <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-950/60 to-purple-950/40 border border-indigo-500/30 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-lg bg-indigo-500/20 text-indigo-400">
+                    <Mic className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-semibold text-white flex items-center gap-2">
+                      Voice Interview Mode Ready
+                      <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                        Speech-to-Text & AI Voice
+                      </span>
+                    </h4>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Practice real verbal interviews hands-free. Listen to the AI interviewer read questions aloud and dictate your answers with live waveform visualizers.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               {/* Start Button */}
               <div className="pt-4 border-t border-slate-700/80 flex items-center justify-between">
                 <div className="text-xs text-slate-400 flex items-center gap-1.5">
@@ -651,10 +706,26 @@ export default function Interviews() {
 
               {/* Big Question Prompt */}
               <div className="bg-slate-900/70 border border-slate-700/70 rounded-xl p-5 md:p-6 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    {currentQuestion.question_type} Prompt
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                      {currentQuestion.question_type} Prompt
+                    </span>
+                    <InterviewerAudioBadge
+                      isSpeaking={voice.isSpeaking}
+                      ttsSupported={voice.ttsSupported}
+                      onSpeak={voice.speakText}
+                      onStop={voice.stopSpeaking}
+                      questionText={currentQuestion.question}
+                      voices={voice.voices}
+                      selectedVoiceURI={voice.selectedVoiceURI}
+                      onSelectVoice={voice.setSelectedVoiceURI}
+                      speechRate={voice.speechRate}
+                      onChangeRate={voice.setSpeechRate}
+                      autoRead={voice.autoReadQuestions}
+                      onToggleAutoRead={voice.setAutoReadQuestions}
+                    />
+                  </div>
                   {currentQuestion.hints && currentQuestion.hints.length > 0 && (
                     <button
                       type="button"
@@ -687,8 +758,24 @@ export default function Interviews() {
                 </AnimatePresence>
               </div>
 
-              {/* Answer Input Textarea */}
+              {/* Answer Input Textarea & Voice Controls */}
               <div className="space-y-3">
+                <VoiceControls
+                  isListening={voice.isListening}
+                  sttSupported={voice.sttSupported}
+                  micPermissionDenied={voice.micPermissionDenied}
+                  audioLevel={voice.audioLevel}
+                  interimTranscript={voice.interimTranscript}
+                  onToggleListening={voice.toggleListening}
+                  onClearAnswer={() => {
+                    setStudentAnswer('');
+                    try {
+                      send('interview:answer_stream', { text: '', isFinal: false });
+                    } catch {}
+                  }}
+                  hasAnswerText={!!studentAnswer.trim()}
+                />
+
                 <div className="flex items-center justify-between text-xs text-slate-400">
                   <label className="font-semibold text-slate-300 flex items-center gap-1.5">
                     <Send className="w-3.5 h-3.5 text-indigo-400" />
