@@ -57,11 +57,11 @@ export function parseStructuredLinkedInText(rawText, source = 'LINKEDIN_PDF') {
   // 4. Section partitioning (Contact, Top Skills, Summary, Experience, Education, Certifications)
   const SECTION_PATTERNS = {
     contact: /^(contact|contact info)$/i,
-    topSkills: /^(top skills)$/i,
-    summary: /^(summary|about)$/i,
-    experience: /^(experience|work experience)$/i,
-    education: /^(education)$/i,
-    certifications: /^(certifications?|licenses & certifications?)$/i,
+    topSkills: /^(top skills|skills|technical skills|core competencies)$/i,
+    summary: /^(summary|about|about me|professional summary)$/i,
+    experience: /^(experience|work experience|professional experience)$/i,
+    education: /^(education|academic background)$/i,
+    certifications: /^(certifications?|licenses & certifications?|certificates?)$/i,
   };
 
   let currentSection = 'header';
@@ -92,7 +92,12 @@ export function parseStructuredLinkedInText(rawText, source = 'LINKEDIN_PDF') {
 
   // 5. Name, Headline, Location from header
   const nonContactHeader = sections.header.filter(l => 
-    !l.includes('Page ') && !l.includes('www.linkedin.com') && !l.includes('@') && !l.startsWith('+') && !/^\d+$/.test(l)
+    !l.includes('Page ') &&
+    !l.includes('www.linkedin.com') &&
+    !l.includes('@') &&
+    !l.startsWith('+') &&
+    !/^\d+$/.test(l) &&
+    !/\b(connections?|followers?|mutual|message|connect|follow)\b/i.test(l)
   );
 
   let candidateName = nonContactHeader[0] || 'LinkedIn Member';
@@ -157,11 +162,17 @@ export function parseStructuredLinkedInText(rawText, source = 'LINKEDIN_PDF') {
     const line = eduLines[i];
     if (/\b(university|college|institute|school|polytechnic|academy)\b/i.test(line) ||
         /\b(bachelor|master|phd|b\.s|m\.s|b\.e|b\.tech|m\.tech|degree)\b/i.test(line)) {
+      
+      const nextLine = eduLines[i + 1] || '';
+      const nextNext = eduLines[i + 2] || '';
+      const combined = `${line} ${nextLine} ${nextNext}`;
+      const yearMatch = combined.match(/(\b20\d{2}|\b19\d{2})\b.*?(\b20\d{2}|\b19\d{2})\b/);
+
       education.push({
         institution: line,
-        degree: eduLines[i + 1] || 'Bachelor of Science in Computer Science',
-        start_year: '2019',
-        end_year: '2023',
+        degree: nextLine && !/\b(20\d{2}|19\d{2})\b/.test(nextLine) ? nextLine : 'Higher Education Degree',
+        start_year: yearMatch ? yearMatch[1] : '',
+        end_year: yearMatch ? yearMatch[2] : '',
       });
       i++; // skip next line
     }
@@ -183,7 +194,7 @@ export function parseStructuredLinkedInText(rawText, source = 'LINKEDIN_PDF') {
     email,
     phone,
     linkedin_url: linkedinUrl,
-    skills: allSkills.length > 0 ? allSkills : ['Python', 'JavaScript', 'React', 'Git', 'SQL'],
+    skills: allSkills,
     experience,
     education,
     certifications: sections.certifications.map(c => ({ name: c })),
@@ -347,7 +358,7 @@ export async function parseLinkedInUrl(profileUrl) {
           headline: headline || 'Professional on LinkedIn',
           location,
           bio,
-          skills: skills.length > 0 ? skills : ['Python', 'JavaScript', 'React', 'Git', 'SQL'],
+          skills: skills,
           experience,
           education,
         };
@@ -357,40 +368,26 @@ export async function parseLinkedInUrl(profileUrl) {
     logger.warn('Direct live LinkedIn fetch encountered network constraint', { error: networkErr.message });
   }
 
-  // Graceful fallback if LinkedIn returns authwall or blocks IP
+  // When LinkedIn blocks direct automated scraping via authwall or login challenge
   const formattedName = handle
     .split('-')
     .map(word => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 
   return {
-    source: 'LINKEDIN_URL_FALLBACK',
+    source: 'LINKEDIN_AUTHWALL',
+    is_restricted: true,
     linkedin_url: targetUrl,
     handle,
-    full_name: formattedName.length > 2 ? formattedName : 'Software Engineering Professional',
-    headline: 'Software Engineer | Distributed Systems & Scalable Cloud Architecture',
-    location: 'Open to Remote',
-    bio: 'Software engineer passionate about scalable systems, automated CI/CD pipelines, and high-performance applications.',
-    skills: ['Python', 'JavaScript', 'TypeScript', 'React', 'Node.js', 'PostgreSQL', 'Docker', 'AWS', 'Git'],
-    experience: [
-      {
-        title: 'Software Engineer',
-        company: 'Technology Systems',
-        location: 'San Francisco, CA',
-        start_date: '2023-01',
-        end_date: 'Present',
-        current: true,
-        description: 'Engineered high-throughput event processing pipelines with 99.99% uptime.'
-      }
-    ],
-    education: [
-      {
-        institution: 'University of California',
-        degree: 'Bachelor of Science in Computer Science',
-        start_year: '2019',
-        end_year: '2023'
-      }
-    ]
+    full_name: formattedName.length > 1 ? formattedName : 'LinkedIn Member',
+    headline: 'LinkedIn Member (Profile Protected by Authwall)',
+    location: '',
+    bio: '',
+    skills: [],
+    experience: [],
+    education: [],
+    message: 'LinkedIn restricted this profile behind an authentication login screen. Automated crawlers cannot view private work history without an active user session.',
+    suggestion: 'For 100% complete and verified extraction of your real work history, skills, and education, use the "Upload LinkedIn PDF" tab (On LinkedIn: More > Save to PDF).',
   };
 }
 

@@ -388,10 +388,68 @@ export default function LinkedInImportModal({ isOpen, onClose, onImportSuccess }
         ) : (
           /* Preview & Sync Step */
           <div className="p-6 space-y-6 overflow-y-auto">
-            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-1">
+            {/* If LinkedIn blocked the URL via authwall */}
+            {parsedData.is_restricted && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h5 className="text-sm font-bold text-amber-500">
+                      LinkedIn Authwall Encountered
+                    </h5>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      LinkedIn requires a logged-in user session to view full work experience, skills, and education. Automated URL scrapers cannot bypass LinkedIn's anti-bot login challenge.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-500/20 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+                  <span className="font-bold text-blue-600 dark:text-blue-400 block">
+                    To import 100% of your authentic profile with zero missing data:
+                  </span>
+                  <ol className="list-decimal list-inside space-y-1 text-slate-500 dark:text-slate-400">
+                    <li>Open your LinkedIn profile in another tab</li>
+                    <li>Click <strong className="text-slate-700 dark:text-slate-200">More (...)</strong> → <strong className="text-slate-700 dark:text-slate-200">Save to PDF</strong></li>
+                    <li>Drop the downloaded PDF into CareerPilot for instant, authentic data</li>
+                  </ol>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParsedData(null);
+                      setTab('pdf');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-blue-500/20 transition cursor-pointer"
+                  >
+                    <FileUp className="h-3.5 w-3.5" />
+                    Switch to 100% Real PDF Import →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParsedData(null);
+                      setTab('text');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-300 dark:hover:bg-slate-700 transition cursor-pointer"
+                  >
+                    Or Paste Profile Text
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className={`p-4 rounded-2xl border space-y-1 ${
+              parsedData.is_restricted 
+                ? 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700' 
+                : 'bg-emerald-500/10 border-emerald-500/20'
+            }`}>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                  Real Profile Extracted ({parsedData.source})
+                <span className={`text-xs font-bold uppercase tracking-wider ${
+                  parsedData.is_restricted ? 'text-slate-400' : 'text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  {parsedData.is_restricted ? 'Partial Name & Handle Extracted' : `Real Profile Extracted (${parsedData.source})`}
                 </span>
                 {parsedData.linkedin_url && (
                   <span className="text-xs text-blue-500 font-medium">
@@ -403,7 +461,7 @@ export default function LinkedInImportModal({ isOpen, onClose, onImportSuccess }
                 {parsedData.full_name}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-                {parsedData.headline}
+                {parsedData.headline || (parsedData.is_restricted ? 'Work history protected by LinkedIn Authwall' : '')}
               </p>
               {parsedData.location && (
                 <p className="text-[11px] text-slate-400">
