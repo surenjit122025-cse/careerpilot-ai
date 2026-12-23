@@ -30,6 +30,16 @@ if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
+// Root API status route
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'CareerPilot AI Backend API is running',
+    health: '/api/health',
+    frontend: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  });
+});
+
 // Direct health route for Phase 1 backward compatibility
 app.get('/api/health', (req, res) => {
   res.status(200).json({

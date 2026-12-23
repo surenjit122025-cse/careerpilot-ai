@@ -27,6 +27,10 @@ function parseQueryParams(urlStr) {
 export function initWebSocketServer(server) {
   wss = new WebSocketServer({ server, path: '/ws' });
 
+  wss.on('error', (err) => {
+    logger.error('WebSocket server error', { code: err.code, message: err.message });
+  });
+
   wss.on('connection', (ws, req) => {
     const { token, role: initialRole } = parseQueryParams(req.url);
     let authenticatedUser = null;
