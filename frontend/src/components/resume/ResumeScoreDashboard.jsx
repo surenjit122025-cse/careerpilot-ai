@@ -23,13 +23,11 @@ import {
   Copy,
   Check,
   ShieldCheck,
-  Layers,
   TrendingUp,
   BrainCircuit,
   Info,
   RefreshCw,
   Target,
-  FileCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { resumeService } from '../../services/resumeService';
@@ -72,7 +70,7 @@ export default function ResumeScoreDashboard({ resume, onAnalysisUpdated }) {
       if (onAnalysisUpdated) {
         onAnalysisUpdated(res);
       }
-    } catch (err) {
+    } catch {
       toast.error('AI analysis failed. Please try again.');
     } finally {
       setAnalyzing(false);
@@ -90,7 +88,7 @@ export default function ResumeScoreDashboard({ resume, onAnalysisUpdated }) {
       const res = await resumeService.improveResumeText(inputText, 'bullet_point');
       setImprovementResult(res);
       toast.success('Wording enhanced with active voice!');
-    } catch (err) {
+    } catch {
       toast.error('Failed to enhance wording.');
     } finally {
       setImproving(false);
@@ -116,13 +114,6 @@ export default function ResumeScoreDashboard({ resume, onAnalysisUpdated }) {
     { subject: 'Achievements', score: breakdown.achievements || 0, fullMark: 100 },
     { subject: 'Formatting', score: breakdown.formatting || 0, fullMark: 100 },
   ];
-
-  const getScoreColor = (score) => {
-    if (score >= 85) return 'text-emerald-600 dark:text-emerald-400 border-emerald-500';
-    if (score >= 70) return 'text-blue-600 dark:text-blue-400 border-blue-500';
-    if (score >= 50) return 'text-amber-600 dark:text-amber-400 border-amber-500';
-    return 'text-rose-600 dark:text-rose-400 border-rose-500';
-  };
 
   const getProgressStroke = (score) => {
     if (score >= 85) return '#10B981';
@@ -179,7 +170,7 @@ export default function ResumeScoreDashboard({ resume, onAnalysisUpdated }) {
                 </span>
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Last calculated on {new Date(analysis.updated_at || Date.now()).toLocaleDateString()}
+                Last calculated on {analysis.updated_at ? new Date(analysis.updated_at).toLocaleDateString() : 'Today'}
               </p>
             </div>
           </div>

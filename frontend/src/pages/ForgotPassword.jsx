@@ -1,32 +1,44 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../services/api';
-import { Mail, ArrowLeft, Send, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Mail, ArrowLeft, Send, CheckCircle2, AlertCircle, ShieldCheck, Clock } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
-  const [debugToken, setDebugToken] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (cooldown > 0 || isSubmitting) return;
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail) return;
+
     setError('');
     setMessage('');
-    setDebugToken('');
     setIsSubmitting(true);
 
     try {
-      const res = await apiClient.post('/auth/forgot-password', { email });
-      const msg = res.data?.message || 'Password reset instructions have been sent.';
+      const res = await apiClient.post('/auth/forgot-password', { email: trimmedEmail });
+      const msg =
+        res.data?.message ||
+        'If an account with that email exists, password reset instructions have been sent.';
       setMessage(msg);
+      setCooldown(60);
       toast.success(msg);
-      if (res.data?.data?.debugToken) {
-        setDebugToken(res.data.data.debugToken);
-      }
     } catch (err) {
       const errMsg = err.response?.data?.message || 'Failed to process password reset request.';
       setError(errMsg);
@@ -45,6 +57,9 @@ export default function ForgotPassword() {
         className="w-full max-w-md bg-slate-900/80 border border-slate-800 backdrop-blur-md rounded-2xl p-8 shadow-2xl space-y-6"
       >
         <div className="text-center space-y-2">
+          <div className="mx-auto w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center text-indigo-400">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Forgot Password</h1>
           <p className="text-xs text-slate-400">
             Enter your account email to receive secure password recovery instructions
@@ -53,21 +68,13 @@ export default function ForgotPassword() {
 
         {message && (
           <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs space-y-2">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{message}</span>
             </div>
-            {debugToken && (
-              <div className="pt-1 border-t border-emerald-500/20 text-[11px] text-slate-300">
-                <span className="text-slate-400">Dev Reset Token:</span>{' '}
-                <Link
-                  to={`/reset-password?token=${debugToken}`}
-                  className="font-mono text-indigo-400 hover:underline break-all"
-                >
-                  Click to proceed to reset password
-                </Link>
-              </div>
-            )}
+            <p className="text-[11px] text-slate-400 pl-6 leading-relaxed">
+              Check your inbox and spam folder. For your security, recovery links expire after 15 minutes and can only be used once.
+            </p>
           </div>
         )}
 
@@ -86,6 +93,7 @@ export default function ForgotPassword() {
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
@@ -96,11 +104,16 @@ export default function ForgotPassword() {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || cooldown > 0}
             className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isSubmitting ? (
               <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : cooldown > 0 ? (
+              <>
+                <Clock className="w-3.5 h-3.5" />
+                <span>Resend available in {cooldown}s</span>
+              </>
             ) : (
               <>
                 <Send className="w-3.5 h-3.5" />

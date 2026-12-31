@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   UploadCloud,
   FileText,
-  CheckCircle,
-  AlertCircle,
   Trash2,
   RefreshCw,
   ExternalLink,
@@ -24,15 +23,12 @@ import {
   Sparkles,
   ArrowRight,
   ShieldCheck,
+  PenTool,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { resumeService } from '../../services/resumeService';
 import ResumeScoreDashboard from '../../components/resume/ResumeScoreDashboard';
 
-const ALLOWED_MIME = [
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-];
 const ALLOWED_EXT = ['.pdf', '.docx'];
 const DISALLOWED_EXT = ['.exe', '.js', '.bat', '.sh', '.cmd', '.vbs', '.msi', '.bin', '.py'];
 
@@ -45,6 +41,7 @@ const PROCESSING_STEPS = [
 ];
 
 export default function Resume() {
+  const navigate = useNavigate();
   const [resumes, setResumes] = useState([]);
   const [activeResumeId, setActiveResumeId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -83,23 +80,26 @@ export default function Resume() {
   };
 
   useEffect(() => {
-    loadResumes();
-  }, []);
-
-  const loadResumes = async () => {
-    try {
-      setLoading(true);
-      const data = await resumeService.getResumes();
-      setResumes(data || []);
-      if (data && data.length > 0 && !activeResumeId) {
-        setActiveResumeId(data[0].id);
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const data = await resumeService.getResumes();
+        if (!active) return;
+        setResumes(data || []);
+        if (data && data.length > 0) {
+          setActiveResumeId((prev) => prev || data[0].id);
+        }
+      } catch {
+        if (active) toast.error('Failed to load uploaded resumes');
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch (err) {
-      toast.error('Failed to load uploaded resumes');
-    } finally {
-      setLoading(false);
-    }
-  };
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const validateFile = (file) => {
     const ext = `.${file.name.split('.').pop().toLowerCase()}`;
@@ -212,7 +212,7 @@ export default function Resume() {
       setResumes((prev) =>
         prev.map((r) => (r.id === id ? { ...r, ...res.resume, analysis: res.analysis } : r))
       );
-    } catch (err) {
+    } catch {
       toast.error('Failed to re-parse resume');
     } finally {
       setReparsingId(null);
@@ -230,7 +230,7 @@ export default function Resume() {
       if (activeResumeId === id) {
         setActiveResumeId(nextList.length > 0 ? nextList[0].id : null);
       }
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete resume');
     }
   };
@@ -252,10 +252,6 @@ export default function Resume() {
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold mb-2">
-            <Sparkles size={14} className="text-blue-600 dark:text-blue-400" />
-            AI Resume Analyzer & Parser
-          </div>
           <h1 className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
             Resume Engine & Parser
           </h1>
@@ -266,7 +262,15 @@ export default function Resume() {
         </div>
 
         {activeResume && (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/resume-builder', { state: { parsedResume: activeResume } })}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-sm cursor-pointer"
+            >
+              <PenTool size={15} />
+              Open in Resume Builder
+            </button>
             <button
               onClick={() => handleReparse(activeResume.id)}
               disabled={reparsingId === activeResume.id}

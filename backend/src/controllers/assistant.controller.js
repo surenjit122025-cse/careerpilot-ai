@@ -84,3 +84,30 @@ export const deleteConversation = async (req, res, next) => {
     next(error);
   }
 };
+
+export const tailorApplication = async (req, res, next) => {
+  try {
+    const result = await aiAssistantService.tailorJobApplication(req.user.id, req.body || {});
+    return sendSuccess(res, 'Tailored job application content generated', result, 200);
+  } catch (error) {
+    if (error.statusCode === 400 || error.message.includes('required')) {
+      return sendError(res, error.message, 'VALIDATION_ERROR', 400);
+    }
+    if (error.statusCode === 404 || error.message.includes('not found')) {
+      return sendError(res, error.message, 'NOT_FOUND', 404);
+    }
+    next(error);
+  }
+};
+
+export const getJobPrepBrief = async (req, res, next) => {
+  try {
+    const result = await aiAssistantService.generateJobPrepBrief(req.user.id, req.body || {});
+    return sendSuccess(res, 'AI role prep brief generated', result, 200);
+  } catch (error) {
+    if (error.statusCode === 404 || error.message.includes('not found')) {
+      return sendError(res, error.message, 'NOT_FOUND', 404);
+    }
+    next(error);
+  }
+};

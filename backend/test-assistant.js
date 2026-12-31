@@ -226,6 +226,22 @@ async function runTests() {
     assert(msg6.metadata.intent === 'RESUME_IMPROVEMENT', 'Intent classified as RESUME_IMPROVEMENT');
     assert(msg6.message.includes('Resume') || msg6.message.includes('ATS') || msg6.message.includes('Quantify'), 'Resume improvement tips provided');
 
+    // Query 7: Role Prep Brief for a Job
+    const prepRes = await makeRequest(
+      'POST',
+      '/api/assistant/job-prep',
+      {
+        company_name: 'Google',
+        role_title: 'ML Engineer',
+        matching_skills: ['Python'],
+        missing_skills: ['PyTorch', 'Kubernetes'],
+      },
+      studentHeaders
+    );
+    assert(prepRes.statusCode === 200, 'POST /api/assistant/job-prep generates role prep brief (200)');
+    assert(Array.isArray(prepRes.data?.data?.topics_to_revise) && prepRes.data.data.topics_to_revise.length >= 1, 'Role prep includes topics to revise');
+    assert(Array.isArray(prepRes.data?.data?.practice_questions) && prepRes.data.data.practice_questions.length >= 1, 'Role prep includes practice questions');
+
     // ----------------------------------------------------
     // Step 5: Conversation History Retrieval
     // ----------------------------------------------------

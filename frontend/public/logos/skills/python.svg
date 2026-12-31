@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Python</title>
+  <linearGradient id="py-a" x1="19" y1="20" x2="77" y2="70" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#387eb8"/>
+    <stop offset="1" stop-color="#366994"/>
+  </linearGradient>
+  <linearGradient id="py-b" x1="50" y1="57" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffe052"/>
+    <stop offset="1" stop-color="#ffc331"/>
+  </linearGradient>
+  <path fill="url(#py-a)" d="M63.4 9.5c-27.7 0-26 12-26 12v12.4h26.5v3.7H27s-17.8-2-17.8 26 15.5 27 15.5 27h9.3V77.5s-.5-15.5 15.2-15.5h26.2s14.7.2 14.7-14.2V23.9s2.2-14.4-26.7-14.4zm-14.5 8.3a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6z"/>
+  <path fill="url(#py-b)" d="M64.6 118.5c27.7 0 26-12 26-12V94.1H64.1v-3.7H101s17.8 2 17.8-26-15.5-27-15.5-27H94v13.1s.5 15.5-15.2 15.5H52.6S37.9 65.8 37.9 80.2v23.9s-2.2 14.4 26.7 14.4zm14.5-8.3a4.8 4.8 0 1 1 0-9.6 4.8 4.8 0 0 1 0 9.6z"/>
+</svg>

@@ -1,17 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Network,
-  Briefcase,
   Search,
   PlusCircle,
   Trash2,
   DollarSign,
   TrendingUp,
   X,
-  Layers,
-  Sparkles,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import CustomSelect from '../../components/common/CustomSelect';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { adminService } from '../../services/adminService';
 
 const SKILL_CATEGORIES = ['All', 'Language', 'Framework', 'Cloud', 'Database', 'ML/AI', 'DevOps', 'General'];
@@ -25,6 +24,7 @@ export default function Taxonomy() {
   // Search & Filter
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   // Modal State
   const [showSkillModal, setShowSkillModal] = useState(false);
@@ -46,15 +46,7 @@ export default function Taxonomy() {
     description: '',
   });
 
-  useEffect(() => {
-    if (activeTab === 'skills') {
-      loadSkills();
-    } else {
-      loadCareerRoles();
-    }
-  }, [activeTab, categoryFilter]);
-
-  const loadSkills = async () => {
+  const loadSkills = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getSkills({
@@ -62,24 +54,52 @@ export default function Taxonomy() {
         category: categoryFilter !== 'All' ? categoryFilter : undefined,
       });
       setSkills(res.skills || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load skills taxonomy');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm, categoryFilter]);
 
-  const loadCareerRoles = async () => {
+  const loadCareerRoles = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getCareerRoles({ search: searchTerm });
       setCareerRoles(res.career_roles || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load career roles taxonomy');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        if (activeTab === 'skills') {
+          const res = await adminService.getSkills({
+            search: searchTerm,
+            category: categoryFilter !== 'All' ? categoryFilter : undefined,
+          });
+          if (active) setSkills(res.skills || []);
+        } else {
+          const res = await adminService.getCareerRoles({ search: searchTerm });
+          if (active) setCareerRoles(res.career_roles || []);
+        }
+      } catch {
+        if (active) {
+          toast.error(activeTab === 'skills' ? 'Failed to load skills taxonomy' : 'Failed to load career roles taxonomy');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, categoryFilter, searchTerm]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -99,20 +119,27 @@ export default function Taxonomy() {
       setShowSkillModal(false);
       setSkillForm({ name: '', category: 'ML/AI', demand_index: 85, description: '' });
       loadSkills();
-    } catch (err) {
+    } catch {
       toast.error('Failed to create skill');
     }
   };
 
-  const handleDeleteSkill = async (skillId) => {
-    if (!window.confirm('Delete this canonical skill from taxonomy?')) return;
-    try {
-      await adminService.deleteSkill(skillId);
-      toast.success('Skill deleted from taxonomy');
-      setSkills(skills.filter((s) => s.id !== skillId));
-    } catch (err) {
-      toast.error('Failed to delete skill');
-    }
+  const handleDeleteSkill = (skillId) => {
+    setConfirmDialog({
+      title: 'Delete Canonical Skill',
+      message: 'Delete this canonical skill from taxonomy? This cannot be undone.',
+      confirmLabel: 'Delete Skill',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.deleteSkill(skillId);
+          toast.success('Skill deleted from taxonomy');
+          setSkills(skills.filter((s) => s.id !== skillId));
+        } catch {
+          toast.error('Failed to delete skill');
+        }
+      },
+    });
   };
 
   const handleCreateRole = async (e) => {
@@ -127,20 +154,27 @@ export default function Taxonomy() {
       setShowRoleModal(false);
       setRoleForm({ title: '', domain: 'Artificial Intelligence', min_salary: 110000, max_salary: 180000, market_demand_index: 90, description: '' });
       loadCareerRoles();
-    } catch (err) {
+    } catch {
       toast.error('Failed to create career role');
     }
   };
 
-  const handleDeleteRole = async (roleId) => {
-    if (!window.confirm('Delete this career role from taxonomy?')) return;
-    try {
-      await adminService.deleteCareerRole(roleId);
-      toast.success('Career role removed from taxonomy');
-      setCareerRoles(careerRoles.filter((r) => r.id !== roleId));
-    } catch (err) {
-      toast.error('Failed to delete career role');
-    }
+  const handleDeleteRole = (roleId) => {
+    setConfirmDialog({
+      title: 'Delete Career Role',
+      message: 'Delete this career role from taxonomy? This cannot be undone.',
+      confirmLabel: 'Delete Role',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.deleteCareerRole(roleId);
+          toast.success('Career role removed from taxonomy');
+          setCareerRoles(careerRoles.filter((r) => r.id !== roleId));
+        } catch {
+          toast.error('Failed to delete career role');
+        }
+      },
+    });
   };
 
   return (
@@ -340,17 +374,17 @@ export default function Taxonomy() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-300">Category</label>
-                  <select
+                  <CustomSelect
                     value={skillForm.category}
-                    onChange={(e) => setSkillForm({ ...skillForm, category: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-850 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-                  >
-                    {SKILL_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                    size="sm"
+                    searchable
+                    ariaLabel="Skill Category"
+                    onChange={(val) => setSkillForm({ ...skillForm, category: val })}
+                    options={SKILL_CATEGORIES.filter((c) => c !== 'All').map((cat) => ({
+                      value: cat,
+                      label: cat,
+                    }))}
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -500,6 +534,15 @@ export default function Taxonomy() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

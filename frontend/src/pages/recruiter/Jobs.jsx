@@ -1,68 +1,87 @@
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Briefcase,
   PlusCircle,
   Search,
-  Filter,
   MapPin,
   Clock,
   DollarSign,
   Users,
   Edit2,
   Trash2,
-  CheckCircle2,
-  AlertCircle,
-  Eye,
   ChevronRight,
-  Sparkles,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { recruiterService } from '../../services/recruiterService';
+import CompanyLogo from '../../components/common/CompanyLogo';
 
 export default function Jobs() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const navigate = useNavigate();
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
-  useEffect(() => {
-    loadJobs();
-  }, [statusFilter]);
-
-  const loadJobs = async () => {
+  const loadJobs = useCallback(async (searchOverride = searchTerm) => {
     try {
       setLoading(true);
       const data = await recruiterService.getJobs({
         status: statusFilter,
-        search: searchTerm,
+        search: searchOverride,
       });
       setJobs(data);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load job requisitions');
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter, searchTerm]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const data = await recruiterService.getJobs({
+          status: statusFilter,
+          search: searchTerm,
+        });
+        if (active) setJobs(data);
+      } catch {
+        if (active) toast.error('Failed to load job requisitions');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [statusFilter, searchTerm]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    loadJobs();
+    loadJobs(searchTerm);
   };
 
-  const handleDelete = async (jobId, e) => {
+  const handleDelete = (jobId, e) => {
     e.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this job requisition? This action cannot be undone.')) {
-      return;
-    }
-    try {
-      await recruiterService.deleteJob(jobId);
-      toast.success('Job requisition deleted');
-      setJobs(jobs.filter(j => j.id !== jobId));
-    } catch (err) {
-      toast.error('Failed to delete job');
-    }
+    setConfirmDialog({
+      title: 'Delete Job Requisition',
+      message: 'Are you sure you want to delete this job requisition? This action cannot be undone.',
+      confirmLabel: 'Delete Requisition',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await recruiterService.deleteJob(jobId);
+          toast.success('Job requisition deleted');
+          setJobs(jobs.filter((j) => j.id !== jobId));
+        } catch {
+          toast.error('Failed to delete job');
+        }
+      },
+    });
   };
 
   return (
@@ -145,22 +164,29 @@ export default function Jobs() {
               className="bg-slate-800/70 border border-slate-700/70 hover:border-indigo-500/50 rounded-2xl p-5 md:p-6 transition-all duration-200 space-y-4"
             >
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                        job.status === 'OPEN'
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                          : 'bg-slate-700/50 text-slate-400 border-slate-600'
-                      }`}
-                    >
-                      {job.status}
-                    </span>
-                    <span className="text-xs font-semibold text-indigo-400">
-                      {job.career_role_title}
-                    </span>
+                <div className="flex items-start gap-3.5">
+                  <CompanyLogo
+                    companyName={job.company_name || 'Company'}
+                    logoUrl={job.company_logo_url}
+                    size="md"
+                  />
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                          job.status === 'OPEN'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : 'bg-slate-700/50 text-slate-400 border-slate-600'
+                        }`}
+                      >
+                        {job.status}
+                      </span>
+                      <span className="text-xs font-semibold text-indigo-400">
+                        {job.career_role_title}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-bold text-white">{job.title}</h3>
                   </div>
-                  <h3 className="text-lg font-bold text-white">{job.title}</h3>
                 </div>
 
                 {/* Pipeline Counts */}
@@ -249,6 +275,15 @@ export default function Jobs() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

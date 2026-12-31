@@ -204,16 +204,85 @@ async function runProfileTests() {
     assert(profileAfterDelete.data?.data?.skills?.length === 1, 'Profile now contains 1 skill after deletion');
     assert(profileAfterDelete.data?.data?.skills?.[0]?.name === 'Python', 'Remaining skill is Python');
 
+    // 14b. Public Shareable Portfolio (Unauthenticated GET /api/profile/public/:id)
+    const studentProfileId = profileAfterDelete.data?.data?.id;
+    const publicRes = await makeRequest('GET', `/api/profile/public/${studentProfileId}`);
+    assert(publicRes.statusCode === 200, 'Unauthenticated GET /api/profile/public/:id returns 200 OK');
+    assert(publicRes.data?.data?.full_name === 'Alexander Chen', 'Public portfolio exposes student name');
+    assert(publicRes.data?.data?.skills?.[0]?.name === 'Python', 'Public portfolio includes logged skills');
+    assert(publicRes.data?.data?.email === undefined, 'Public portfolio does NOT leak student email');
+    assert(publicRes.data?.data?.user_id === undefined, 'Public portfolio does NOT leak internal user_id');
+
+    const missingPublicRes = await makeRequest('GET', '/api/profile/public/00000000-0000-0000-0000-000000000000');
+    assert(missingPublicRes.statusCode === 404, 'Unknown public portfolio ID returns 404 Not Found');
+
+    // 15. Profile Picture Upload & Removal (POST/DELETE /api/profile/avatar)
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const { port } = server.address();
+      const baseUrl = `http://127.0.0.1:${port}`;
+
+      // 15a. Reject non-image upload
+      const badForm = new FormData();
+      badForm.append('avatar', new Blob(['not an image'], { type: 'text/plain' }), 'malware.txt');
+      const badUpload = await fetch(`${baseUrl}/api/profile/avatar`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${studentToken}` },
+        body: badForm,
+      });
+      assert(badUpload.status === 400, 'Rejects non-image avatar upload with 400');
+
+      // 15b. Upload valid 1x1 PNG avatar
+      const pngBytes = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64'
+      );
+      const goodForm = new FormData();
+      goodForm.append('avatar', new Blob([pngBytes], { type: 'image/png' }), 'avatar.png');
+      const uploadRes = await fetch(`${baseUrl}/api/profile/avatar`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${studentToken}` },
+        body: goodForm,
+      });
+      const uploadJson = await uploadRes.json();
+      assert(uploadRes.status === 200, 'POST /api/profile/avatar uploads valid PNG (200)');
+      const uploadedUrl = uploadJson?.data?.avatar_url;
+      assert(
+        typeof uploadedUrl === 'string' && uploadedUrl.startsWith('/uploads/avatars/'),
+        'Avatar URL points to /uploads/avatars/'
+      );
+
+      // 15c. Verify static image fetch + /api/auth/me exposes avatarUrl
+      const imgFetch = await fetch(`${baseUrl}${uploadedUrl}`);
+      assert(imgFetch.status === 200, 'Uploaded avatar image is statically served (200)');
+
+      const meRes = await makeRequest('GET', '/api/auth/me', null, {
+        authorization: `Bearer ${studentToken}`,
+      });
+      assert(meRes.data?.data?.user?.avatarUrl === uploadedUrl, 'GET /api/auth/me exposes updated avatarUrl');
+
+      // 15d. Delete avatar cleans up profile & file
+      const removeRes = await makeRequest('DELETE', '/api/profile/avatar', null, {
+        authorization: `Bearer ${studentToken}`,
+      });
+      assert(removeRes.statusCode === 200, 'DELETE /api/profile/avatar removes avatar (200)');
+      assert(removeRes.data?.data?.avatar_url === null, 'Avatar URL cleared to null');
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    }
+
     console.log('\n======================================================');
     console.log(`  Tests Passed: ${passedCount} / ${totalCount}`);
     console.log('======================================================\n');
 
     if (passedCount === totalCount) {
       console.log('🎉 ALL PHASE 4 BACKEND & PROFILE TESTS PASSED PERFECTLY!\n');
-      process.exit(0);
     } else {
       console.error(`❌ ${totalCount - passedCount} TESTS FAILED.`);
-      process.exit(1);
+      process.exitCode = 1;
     }
   } catch (error) {
     console.error('Fatal test error:', error);

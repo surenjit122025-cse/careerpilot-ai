@@ -4,37 +4,34 @@ import {
   Briefcase,
   Building2,
   MapPin,
-  DollarSign,
   Sparkles,
   Search,
-  Filter,
   CheckCircle2,
   AlertTriangle,
   ArrowUpDown,
-  Clock,
   ChevronRight,
   ChevronLeft,
-  ExternalLink,
   Bookmark,
   BookmarkCheck,
   X,
   RefreshCw,
   Zap,
-  TrendingUp,
-  Award,
   Layers,
   Target,
   Compass,
   Check,
   ArrowRight,
-  ShieldCheck,
-  Share2,
   Info
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { jobService } from '../../services/jobService';
+import { applicationService } from '../../services/applicationService';
+import { assistantService } from '../../services/assistantService';
 import { Link } from 'react-router-dom';
 import { SkeletonCard } from '../../components/common/SkeletonLoader';
+import CompanyLogo from '../../components/common/CompanyLogo';
+import CustomSelect from '../../components/common/CustomSelect';
+import JobApplicationModal from '../../components/jobs/JobApplicationModal';
 
 const RECOMMENDATION_STYLES = {
   'Strong Match': {
@@ -80,7 +77,6 @@ export default function Jobs() {
   const [jobs, setJobs] = useState([]);
   const [recommendedJobs, setRecommendedJobs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadingRecs, setLoadingRecs] = useState(true);
   const [pagination, setPagination] = useState({ page: 1, limit: 9, total: 0, totalPages: 1 });
   const [availableFilters, setAvailableFilters] = useState({
     roles: [],
@@ -101,14 +97,12 @@ export default function Jobs() {
 
   // Interactive states
   const [selectedJob, setSelectedJob] = useState(null);
+  const [applyModalJob, setApplyModalJob] = useState(null);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'analysis'
-  const [bookmarkedJobs, setBookmarkedJobs] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('cp_bookmarked_jobs') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [bookmarkedJobs, setBookmarkedJobs] = useState([]);
+  const [savedAppMap, setSavedAppMap] = useState({});
+  const [prepBriefByJob, setPrepBriefByJob] = useState({});
+  const [loadingPrepBrief, setLoadingPrepBrief] = useState(false);
   const [appliedJobs, setAppliedJobs] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('cp_applied_jobs') || '[]');
@@ -119,18 +113,19 @@ export default function Jobs() {
 
   // Fetch Recommended Top Jobs
   useEffect(() => {
+    let active = true;
     const fetchRecommendations = async () => {
       try {
-        setLoadingRecs(true);
         const data = await jobService.getRecommendedJobs(4);
-        setRecommendedJobs(data);
+        if (active) setRecommendedJobs(data);
       } catch (err) {
-        console.error('Failed to load recommended jobs', err);
-      } finally {
-        setLoadingRecs(false);
+        if (active) console.error('Failed to load recommended jobs', err);
       }
     };
     fetchRecommendations();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Fetch Jobs Catalog with filters
@@ -164,36 +159,152 @@ export default function Jobs() {
   };
 
   useEffect(() => {
-    fetchJobs(1);
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const result = await jobService.getJobs(
+          {
+            search: searchTerm,
+            role: selectedRole,
+            location: selectedLocation,
+            experience: selectedExperience,
+            workMode: selectedWorkMode,
+            company: selectedCompany,
+            sort: sortBy,
+          },
+          { page: 1, limit: 9 }
+        );
+        if (!active) return;
+        setJobs(result.jobs || []);
+        setPagination(result.pagination || { page: 1, limit: 9, total: 0, totalPages: 1 });
+        if (result.availableFilters) {
+          setAvailableFilters(prev => ({
+            ...prev,
+            ...result.availableFilters,
+          }));
+        }
+      } catch (err) {
+        if (active) {
+          console.error('Failed to fetch jobs', err);
+          toast.error('Unable to fetch job listings');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [searchTerm, selectedRole, selectedLocation, selectedExperience, selectedWorkMode, selectedCompany, sortBy]);
 
-  const toggleBookmark = (jobId, e) => {
+  const toggleBookmark = async (jobId, e) => {
     if (e) e.stopPropagation();
-    setBookmarkedJobs(prev => {
-      let updated;
-      if (prev.includes(jobId)) {
-        updated = prev.filter(id => id !== jobId);
-        toast.success('Job removed from bookmarks');
-      } else {
-        updated = [...prev, jobId];
-        toast.success('Job saved to bookmarks');
+    const isCurrentlyBookmarked = bookmarkedJobs.includes(jobId);
+    const jobObj =
+      jobs.find((j) => j.id === jobId) ||
+      recommendedJobs.find((j) => j.id === jobId) ||
+      (selectedJob?.id === jobId ? selectedJob : null);
+
+    if (isCurrentlyBookmarked) {
+      setBookmarkedJobs((prev) => prev.filter((id) => id !== jobId));
+      const existingAppId = savedAppMap[jobId];
+      if (existingAppId) {
+        setSavedAppMap((prev) => {
+          const copy = { ...prev };
+          delete copy[jobId];
+          return copy;
+        });
+        applicationService.deleteApplication(existingAppId).catch(() => {});
       }
-      localStorage.setItem('cp_bookmarked_jobs', JSON.stringify(updated));
-      return updated;
-    });
+      toast.success('Job removed from saved tracker');
+    } else {
+      setBookmarkedJobs((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
+      if (jobObj) {
+        try {
+          const created = await applicationService.createApplication({
+            job_id: jobObj.id,
+            company_name: jobObj.company_name || jobObj.company || 'Company',
+            role_title: jobObj.title || 'Engineer',
+            location: jobObj.location || 'India',
+            salary_range: jobObj.salary || null,
+            status: 'SAVED',
+          });
+          if (created?.id) {
+            setSavedAppMap((prev) => ({ ...prev, [jobId]: created.id }));
+          }
+        } catch {}
+      }
+      toast.success('Job saved to your application tracker!');
+    }
   };
+
+  const handleGeneratePrepBrief = async (job) => {
+    if (!job?.id) return;
+    try {
+      setLoadingPrepBrief(true);
+      const brief = await assistantService.getJobPrepBrief({
+        job_id: job.id,
+        company_name: job.company_name,
+        role_title: job.title,
+        matching_skills: job.match?.matching_skills || [],
+        missing_skills: job.match?.missing_skills || [],
+        experience_level: job.experience_level || '',
+      });
+      setPrepBriefByJob((prev) => ({ ...prev, [job.id]: brief }));
+      toast.success(`Role prep brief ready (${brief?.engine === 'gemini' ? 'Gemini AI' : 'Smart Engine'})!`);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not generate AI prep brief');
+    } finally {
+      setLoadingPrepBrief(false);
+    }
+  };
+
+  // Sync applied & saved/bookmarked jobs from backend Applications pipeline on mount
+  useEffect(() => {
+    applicationService
+      .getApplications()
+      .then((data) => {
+        const list = data?.applications || [];
+        const savedMap = {};
+        const savedIds = [];
+        const appliedIds = [];
+        list.forEach((a) => {
+          if (!a.job_id) return;
+          if (a.status === 'SAVED') {
+            savedIds.push(a.job_id);
+            savedMap[a.job_id] = a.id;
+          } else {
+            appliedIds.push(a.job_id);
+          }
+        });
+        setSavedAppMap(savedMap);
+        setBookmarkedJobs(Array.from(new Set(savedIds)));
+        if (appliedIds.length > 0) {
+          setAppliedJobs((prev) => {
+            const merged = Array.from(new Set([...prev, ...appliedIds]));
+            localStorage.setItem('cp_applied_jobs', JSON.stringify(merged));
+            return merged;
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleApply = (job) => {
     if (appliedJobs.includes(job.id)) {
       toast('You have already submitted an application for this position.', { icon: 'ℹ️' });
       return;
     }
-    const updated = [...appliedJobs, job.id];
-    setAppliedJobs(updated);
-    localStorage.setItem('cp_applied_jobs', JSON.stringify(updated));
-    toast.success(`Application sent to ${job.company_name}! Check your Applications tab for status updates.`, {
-      duration: 4000,
-      icon: '🎉',
+    setSelectedJob(null);
+    setApplyModalJob(job);
+  };
+
+  const handleApplicationSubmitted = (job) => {
+    setAppliedJobs((prev) => {
+      const updated = prev.includes(job.id) ? prev : [...prev, job.id];
+      localStorage.setItem('cp_applied_jobs', JSON.stringify(updated));
+      return updated;
     });
   };
 
@@ -219,11 +330,13 @@ export default function Jobs() {
     );
   }, [searchTerm, selectedRole, selectedLocation, selectedExperience, selectedWorkMode, selectedCompany, sortBy]);
 
-  const formatSalary = (min, max, currency = 'USD') => {
+  const formatSalary = (min, max, currency = 'INR') => {
     if (!min && !max) return 'Competitive Compensation';
-    const formatter = new Intl.NumberFormat('en-US', {
+    const cur = currency || 'INR';
+    const locale = cur === 'INR' ? 'en-IN' : 'en-US';
+    const formatter = new Intl.NumberFormat(locale, {
       style: 'currency',
-      currency,
+      currency: cur,
       maximumFractionDigits: 0,
     });
     return `${formatter.format(min)} - ${formatter.format(max)} / yr`;
@@ -234,10 +347,6 @@ export default function Jobs() {
       {/* 1. Header Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 p-8 text-white shadow-xl">
         <div className="relative z-10 max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/20 px-3.5 py-1 text-xs font-semibold tracking-wide text-indigo-200 backdrop-blur-md">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
-            AI Semantic Match Engine Active
-          </div>
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl text-white">
             Job Marketplace & Precision Career Matching
           </h1>
@@ -249,7 +358,9 @@ export default function Jobs() {
           <div className="flex flex-wrap items-center gap-4 pt-2">
             <div className="flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2 backdrop-blur-md">
               <Building2 className="h-4 w-4 text-indigo-300" />
-              <span className="text-sm font-medium">10+ Top Tech Companies</span>
+              <span className="text-sm font-medium">
+                {availableFilters.companies.length || 18}+ Companies Hiring in India
+              </span>
             </div>
             <div className="flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2 backdrop-blur-md">
               <Zap className="h-4 w-4 text-emerald-400" />
@@ -303,9 +414,11 @@ export default function Jobs() {
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200 border border-slate-200/50 dark:border-slate-700/50">
-                        {job.company_name.substring(0, 2).toUpperCase()}
-                      </div>
+                      <CompanyLogo
+                        companyName={job.company_name}
+                        logoUrl={job.company_logo_url}
+                        size="md"
+                      />
                       <div className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${recStyle.badge}`}>
                         <Sparkles className="h-3 w-3" />
                         {job.match_score}% Fit
@@ -333,7 +446,7 @@ export default function Jobs() {
 
                   <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {formatSalary(job.salary_min, job.salary_max)}
+                      {formatSalary(job.salary_min, job.salary_max, job.salary_currency)}
                     </span>
                     <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 group-hover:translate-x-0.5 transition-transform inline-flex items-center">
                       Analysis <ChevronRight className="h-3 w-3 ml-0.5" />
@@ -370,83 +483,117 @@ export default function Jobs() {
           </div>
 
           {/* Role Filter */}
-          <div>
-            <select
-              value={selectedRole}
-              onChange={(e) => setSelectedRole(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
-            >
-              <option value="all">All Career Roles</option>
-              {availableFilters.roles.map((r, i) => (
-                <option key={`r-${r}-${i}`} value={r}>{r}</option>
-              ))}
-            </select>
-          </div>
+          <CustomSelect
+            value={selectedRole}
+            onChange={setSelectedRole}
+            icon={Briefcase}
+            ariaLabel="Filter by career role"
+            options={[
+              { value: 'all', label: 'All Career Roles' },
+              ...availableFilters.roles.map((r) => ({ value: r, label: r })),
+            ]}
+          />
 
           {/* Work Mode Filter */}
-          <div>
-            <select
-              value={selectedWorkMode}
-              onChange={(e) => setSelectedWorkMode(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
-            >
-              <option value="all">All Work Modes</option>
-              {availableFilters.workModes.map((wm, i) => (
-                <option key={`wm-${wm}-${i}`} value={wm}>{wm}</option>
-              ))}
-            </select>
-          </div>
+          <CustomSelect
+            value={selectedWorkMode}
+            onChange={setSelectedWorkMode}
+            icon={Compass}
+            searchable={false}
+            ariaLabel="Filter by work mode"
+            options={[
+              { value: 'all', label: 'All Work Modes' },
+              ...availableFilters.workModes.map((wm) => ({ value: wm, label: wm })),
+            ]}
+          />
 
           {/* Experience Filter */}
-          <div>
-            <select
-              value={selectedExperience}
-              onChange={(e) => setSelectedExperience(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
-            >
-              <option value="all">All Experience Levels</option>
-              {availableFilters.experienceLevels.map((exp, i) => (
-                <option key={`exp-${exp}-${i}`} value={exp}>{exp}</option>
-              ))}
-            </select>
-          </div>
+          <CustomSelect
+            value={selectedExperience}
+            onChange={setSelectedExperience}
+            icon={Layers}
+            searchable={false}
+            ariaLabel="Filter by experience level"
+            options={[
+              { value: 'all', label: 'All Experience Levels' },
+              ...availableFilters.experienceLevels.map((exp) => ({ value: exp, label: exp })),
+            ]}
+          />
 
           {/* Sort By */}
-          <div>
-            <div className="relative">
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3 text-sm font-medium text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:focus:bg-slate-900"
-              >
-                <option value="match">Sort: Best AI Match</option>
-                <option value="salary">Sort: Compensation</option>
-                <option value="recent">Sort: Most Recent</option>
-                <option value="title">Sort: Alphabetical</option>
-              </select>
-            </div>
-          </div>
+          <CustomSelect
+            value={sortBy}
+            onChange={setSortBy}
+            icon={ArrowUpDown}
+            searchable={false}
+            ariaLabel="Sort jobs"
+            options={[
+              { value: 'match', label: 'Sort: Best AI Match' },
+              { value: 'salary', label: 'Sort: Compensation' },
+              { value: 'recent', label: 'Sort: Most Recent' },
+              { value: 'title', label: 'Sort: Alphabetical' },
+            ]}
+          />
         </div>
 
         {/* Secondary Filter Chips & Clear Option */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Work Mode:
-            </span>
-            {['all', 'Remote', 'Hybrid', 'On-site'].map((mode) => (
-              <button
-                key={`pill-${mode}`}
-                onClick={() => setSelectedWorkMode(mode)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
-                  selectedWorkMode === mode
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                }`}
-              >
-                {mode === 'all' ? 'All' : mode}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Work Mode:
+              </span>
+              {['all', 'Remote', 'Hybrid', 'On-site'].map((mode) => (
+                <button
+                  key={`pill-${mode}`}
+                  onClick={() => setSelectedWorkMode(mode)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
+                    selectedWorkMode === mode
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {mode === 'all' ? 'All' : mode}
+                </button>
+              ))}
+            </div>
+
+            {availableFilters.locations.length > 0 && (
+              <div className="border-l border-slate-200 pl-3 dark:border-slate-700">
+                <CustomSelect
+                  size="sm"
+                  icon={MapPin}
+                  value={selectedLocation}
+                  onChange={setSelectedLocation}
+                  ariaLabel="Filter by India city"
+                  className="min-w-[175px]"
+                  options={[
+                    { value: 'all', label: 'All India Locations' },
+                    ...availableFilters.locations.map((loc) => ({ value: loc, label: loc })),
+                  ]}
+                />
+              </div>
+            )}
+
+            {availableFilters.companies.length > 0 && (
+              <div className="border-l border-slate-200 pl-3 dark:border-slate-700">
+                <CustomSelect
+                  size="sm"
+                  icon={Building2}
+                  value={selectedCompany}
+                  onChange={setSelectedCompany}
+                  ariaLabel="Filter by company"
+                  className="min-w-[185px]"
+                  options={[
+                    {
+                      value: 'all',
+                      label: `All Companies (${availableFilters.companies.length})`,
+                    },
+                    ...availableFilters.companies.map((comp) => ({ value: comp, label: comp })),
+                  ]}
+                />
+              </div>
+            )}
           </div>
 
           {isAnyFilterActive && (
@@ -505,9 +652,11 @@ export default function Jobs() {
                   {/* Top Bar: Monogram & Match Score */}
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-50 to-slate-100 font-bold text-slate-700 shadow-inner dark:from-slate-800 dark:to-slate-900 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60">
-                        {job.company_name.substring(0, 2).toUpperCase()}
-                      </div>
+                      <CompanyLogo
+                        companyName={job.company_name}
+                        logoUrl={job.company_logo_url}
+                        size="lg"
+                      />
                       <div>
                         <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                           {job.company_name}
@@ -557,6 +706,12 @@ export default function Jobs() {
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                       {job.experience_level}
                     </span>
+                    {isApplied && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Applied
+                      </span>
+                    )}
                   </div>
 
                   {/* Required Skills Chips Preview */}
@@ -597,7 +752,7 @@ export default function Jobs() {
                   <div className="flex flex-col">
                     <span className="text-[11px] font-medium text-slate-400">Annual Salary</span>
                     <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      {formatSalary(job.salary_min, job.salary_max)}
+                      {formatSalary(job.salary_min, job.salary_max, job.salary_currency)}
                     </span>
                   </div>
 
@@ -675,9 +830,11 @@ export default function Jobs() {
               <div className="border-b border-slate-200 p-6 dark:border-slate-800">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-start gap-4">
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-100 font-extrabold text-slate-800 dark:bg-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 text-lg shadow-inner">
-                      {selectedJob.company_name.substring(0, 2).toUpperCase()}
-                    </div>
+                    <CompanyLogo
+                      companyName={selectedJob.company_name}
+                      logoUrl={selectedJob.company_logo_url}
+                      size="xl"
+                    />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
@@ -693,7 +850,7 @@ export default function Jobs() {
                       </h2>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          {formatSalary(selectedJob.salary_min, selectedJob.salary_max)}
+                          {formatSalary(selectedJob.salary_min, selectedJob.salary_max, selectedJob.salary_currency)}
                         </span>
                         <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
                           {selectedJob.work_mode}
@@ -994,6 +1151,89 @@ export default function Jobs() {
                             </div>
                           </div>
                         </div>
+
+                        {/* AI Role Prep Brief */}
+                        <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/30 p-5 dark:border-indigo-900/40 dark:bg-indigo-950/20 space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="h-4 w-4 text-indigo-500" />
+                              <div>
+                                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                                  AI Role Prep Brief ({selectedJob.company_name})
+                                </h4>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  Tailored revision topics, mock questions &amp; ATS keywords for this role
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={loadingPrepBrief}
+                              onClick={() => handleGeneratePrepBrief(selectedJob)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50"
+                            >
+                              <Sparkles className={`h-3.5 w-3.5 ${loadingPrepBrief ? 'animate-spin' : ''}`} />
+                              <span>
+                                {loadingPrepBrief
+                                  ? 'Generating...'
+                                  : prepBriefByJob[selectedJob.id]
+                                  ? 'Refresh Prep Brief'
+                                  : 'Generate AI Prep Brief'}
+                              </span>
+                            </button>
+                          </div>
+
+                          {prepBriefByJob[selectedJob.id] && (
+                            <div className="space-y-4 pt-2 border-t border-indigo-200/50 dark:border-indigo-800/40">
+                              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                                {prepBriefByJob[selectedJob.id].role_match_summary}
+                              </p>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div className="rounded-xl bg-white dark:bg-slate-900 p-3.5 border border-slate-200/70 dark:border-slate-800 space-y-2">
+                                  <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">
+                                    3 Topics to Revise
+                                  </span>
+                                  <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                                    {(prepBriefByJob[selectedJob.id].topics_to_revise || []).map((item, idx) => (
+                                      <li key={idx}>
+                                        <span className="font-semibold text-slate-900 dark:text-white">{item.topic}:</span>{' '}
+                                        <span>{item.focus}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+
+                                <div className="rounded-xl bg-white dark:bg-slate-900 p-3.5 border border-slate-200/70 dark:border-slate-800 space-y-2">
+                                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-500">
+                                    2 Likely Interview Questions
+                                  </span>
+                                  <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4">
+                                    {(prepBriefByJob[selectedJob.id].practice_questions || []).map((q, idx) => (
+                                      <li key={idx}>{q}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              </div>
+
+                              {prepBriefByJob[selectedJob.id].resume_keywords?.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                                    ATS Keywords:
+                                  </span>
+                                  {prepBriefByJob[selectedJob.id].resume_keywords.map((kw) => (
+                                    <span
+                                      key={kw}
+                                      className="px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-[11px] font-medium text-indigo-600 dark:text-indigo-300"
+                                    >
+                                      {kw}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </>
                     ) : (
                       <div className="p-8 text-center text-slate-500">
@@ -1058,6 +1298,20 @@ export default function Jobs() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Detailed AI Application Modal */}
+      {applyModalJob && (
+        <JobApplicationModal
+          job={applyModalJob}
+          salaryLabel={formatSalary(
+            applyModalJob.salary_min,
+            applyModalJob.salary_max,
+            applyModalJob.currency
+          )}
+          onClose={() => setApplyModalJob(null)}
+          onSubmitted={handleApplicationSubmitted}
+        />
+      )}
     </div>
   );
 }

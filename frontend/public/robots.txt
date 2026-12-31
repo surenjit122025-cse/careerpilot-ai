@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /catalog/
+Allow: /portfolio/
+Allow: /privacy
+Allow: /terms
+Disallow: /api/
+Disallow: /admin/
+Disallow: /recruiter/
+Disallow: /dashboard
+Disallow: /settings

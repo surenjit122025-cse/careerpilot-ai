@@ -1,4 +1,7 @@
 import { profileService } from './profileService';
+import { resumeService } from './resumeService';
+import { applicationService } from './applicationService';
+import { analyticsService } from './analyticsService';
 import { apiClient } from './api';
 
 const DEFAULT_TASKS = [
@@ -20,11 +23,11 @@ const DEMO_JOBS = [
     id: 'job-1',
     title: 'Junior Full Stack Engineer',
     company: 'Stripe',
-    logo: '💳',
-    location: 'San Francisco, CA',
+    logo: '/logos/stripe.svg',
+    location: 'Bengaluru, India',
     type: 'Full-time',
     workStyle: 'Hybrid',
-    salary: '$115,000 - $140,000',
+    salary: '₹22L - ₹32L / yr',
     matchScore: 92,
     skills: ['React', 'Node.js', 'PostgreSQL', 'TypeScript'],
     postedDaysAgo: 2,
@@ -32,12 +35,12 @@ const DEMO_JOBS = [
   {
     id: 'job-2',
     title: 'Frontend Software Engineer',
-    company: 'Linear',
-    logo: '⚡',
-    location: 'Remote',
+    company: 'Razorpay',
+    logo: '/logos/razorpay.svg',
+    location: 'Bengaluru, India',
     type: 'Full-time',
-    workStyle: 'Remote',
-    salary: '$120,000 - $145,000',
+    workStyle: 'Hybrid',
+    salary: '₹20L - ₹28L / yr',
     matchScore: 88,
     skills: ['React', 'TypeScript', 'Tailwind CSS'],
     postedDaysAgo: 3,
@@ -45,25 +48,25 @@ const DEMO_JOBS = [
   {
     id: 'job-3',
     title: 'Backend Systems Developer',
-    company: 'Cloudflare',
-    logo: '🌐',
-    location: 'Austin, TX',
+    company: 'Postman',
+    logo: '/logos/postman.svg',
+    location: 'Remote, India',
     type: 'Full-time',
-    workStyle: 'Hybrid',
-    salary: '$110,000 - $135,000',
+    workStyle: 'Remote',
+    salary: '₹24L - ₹34L / yr',
     matchScore: 84,
-    skills: ['Go', 'Docker', 'PostgreSQL', 'Linux'],
+    skills: ['Node.js', 'Docker', 'PostgreSQL', 'AWS'],
     postedDaysAgo: 5,
   },
   {
     id: 'job-4',
     title: 'AI Platform Engineer Intern',
-    company: 'Anthropic',
-    logo: '🤖',
-    location: 'San Francisco, CA',
+    company: 'Google DeepMind',
+    logo: '/logos/google-deepmind.svg',
+    location: 'Bengaluru, India',
     type: 'Internship',
     workStyle: 'On-site',
-    salary: '$55 - $70 / hr',
+    salary: '₹80,000 - ₹1,10,000 / mo',
     matchScore: 79,
     skills: ['Python', 'FastAPI', 'PyTorch', 'Docker'],
     postedDaysAgo: 1,
@@ -73,20 +76,31 @@ const DEMO_JOBS = [
 export const dashboardService = {
   // Fetch unified dashboard data
   getDashboardData: async () => {
-    // 1. Fetch live student profile & skills
-    const profile = await profileService.getProfile();
+    // 1. Fetch live student profile, resumes, applications, analytics, and recommended jobs in parallel
+    const [profile, careerRoles, resumesRes, appsRes, analyticsRes, jobsRes] = await Promise.all([
+      profileService.getProfile(),
+      profileService.getCareerRoles().catch(() => []),
+      resumeService.getResumes().catch(() => []),
+      applicationService.getApplications().catch(() => null),
+      analyticsService.getStudentAnalytics(false).catch(() => null),
+      apiClient.get('/jobs/recommended?limit=4').catch(() => null),
+    ]);
 
-    // 2. Fetch career roles list
-    const careerRoles = await profileService.getCareerRoles().catch(() => []);
-
-    // 3. Determine target career
-    const targetTitle = (profile?.preferred_roles && profile.preferred_roles[0]) || 'Full Stack Developer';
+    // 2. Determine target career
+    const targetTitle =
+      profile?.target_career ||
+      (profile?.preferred_roles && profile.preferred_roles[0]) ||
+      analyticsRes?.summary?.target_role ||
+      'Full Stack Developer';
     let targetRoleDetails = null;
 
     if (careerRoles.length > 0) {
-      const matched = careerRoles.find(
-        (r) => r.title.toLowerCase() === targetTitle.toLowerCase() || r.slug.toLowerCase().includes(targetTitle.toLowerCase())
-      ) || careerRoles[0];
+      const matched =
+        careerRoles.find(
+          (r) =>
+            r.title.toLowerCase() === targetTitle.toLowerCase() ||
+            r.slug.toLowerCase().includes(targetTitle.toLowerCase())
+        ) || careerRoles[0];
 
       if (matched) {
         try {
@@ -98,7 +112,7 @@ export const dashboardService = {
       }
     }
 
-    // 4. Calculate real skill gap
+    // 3. Calculate real skill gap
     const studentSkills = profile?.skills || [];
     const studentSkillNames = new Set(studentSkills.map((s) => s.name.toLowerCase()));
 
@@ -114,14 +128,92 @@ export const dashboardService = {
       }
     });
 
-    const skillMatchPercentage = requiredSkills.length > 0
-      ? Math.round((acquiredSkills.length / requiredSkills.length) * 100)
-      : Math.min(100, studentSkills.length * 15);
+    const skillMatchPercentage =
+      requiredSkills.length > 0
+        ? Math.round((acquiredSkills.length / requiredSkills.length) * 100)
+        : Math.min(100, studentSkills.length * 15);
 
-    // 5. Compute career readiness
-    const readinessScore = profile?.career_readiness_score && profile.career_readiness_score > 0
-      ? Math.round(profile.career_readiness_score)
-      : Math.min(95, Math.max(45, Math.round(skillMatchPercentage * 0.5 + 40)));
+    // 4. Compute real resume, interview, projects, and application metrics
+    const resumeList = Array.isArray(resumesRes) ? resumesRes : resumesRes?.resumes || [];
+    const latestResumeScore =
+      resumeList.length > 0
+        ? Math.round(resumeList[0]?.overall_score ?? resumeList[0]?.ats_score ?? 0)
+        : 0;
+
+    const appStats = appsRes?.statistics || {};
+    const activeApplicationsCount = appStats.applications ?? 0;
+    const interviewsCount = appStats.interviews ?? 0;
+
+    const summary = analyticsRes?.summary || {};
+    const interviewScore = Math.round(summary.average_interview_score ?? summary.interview_score ?? 0);
+    const interviewSessionCount = analyticsRes?.actual_records_count?.interviews ?? 0;
+    const projectsCompleted = summary.projects_completed ?? analyticsRes?.actual_records_count?.projects ?? 0;
+    const projectsScore =
+      summary.projects_score !== undefined
+        ? Math.round(summary.projects_score)
+        : projectsCompleted > 0
+        ? Math.min(100, projectsCompleted * 35)
+        : 0;
+
+    const readinessScore =
+      profile?.career_readiness_score && profile.career_readiness_score > 0
+        ? Math.round(profile.career_readiness_score)
+        : summary.current_readiness_score
+        ? Math.round(summary.current_readiness_score)
+        : Math.min(95, Math.max(25, Math.round(skillMatchPercentage * 0.5 + latestResumeScore * 0.25)));
+
+    // 5. Map live recommended jobs (fallback to DEMO_JOBS only if none returned)
+    const liveJobs = jobsRes?.data?.data?.jobs || jobsRes?.data?.data || [];
+    const mappedRecommendedJobs =
+      Array.isArray(liveJobs) && liveJobs.length > 0
+        ? liveJobs.slice(0, 4).map((j) => {
+            const minSal = j.salary_min ? `₹${Math.round(j.salary_min / 100000)}L` : null;
+            const maxSal = j.salary_max ? `₹${Math.round(j.salary_max / 100000)}L` : null;
+            const salaryText =
+              minSal && maxSal ? `${minSal} – ${maxSal} / yr` : j.salary_range || 'Competitive';
+            const matchScore = Math.round(j.match_score ?? j.match?.match_score ?? 80);
+            const rawSkills = (j.required_skills || j.skills || [])
+              .slice(0, 6)
+              .map((s) => (typeof s === 'string' ? s : s.skill_name || s.name))
+              .filter(Boolean);
+            const appliedSet = new Set(
+              (appsRes?.applications || [])
+                .filter((a) => a.job_id && a.status !== 'SAVED')
+                .map((a) => a.job_id)
+            );
+            const savedSet = new Set(
+              (appsRes?.applications || [])
+                .filter((a) => a.job_id && a.status === 'SAVED')
+                .map((a) => a.job_id)
+            );
+            return {
+              id: j.id,
+              title: j.title,
+              company: j.company_name,
+              company_name: j.company_name,
+              logo: j.logo_url || null,
+              logo_url: j.logo_url || null,
+              location: j.location || 'India',
+              type: j.employment_type || 'Full-time',
+              workStyle: j.work_mode || 'Hybrid',
+              work_mode: j.work_mode || 'Hybrid',
+              salary: salaryText,
+              matchScore,
+              isApplied: appliedSet.has(j.id),
+              isSaved: savedSet.has(j.id),
+              match: j.match || {
+                match_score: matchScore,
+                matching_skills: rawSkills
+                  .filter((sk) => studentSkillNames.has(sk.toLowerCase()))
+                  .map((sk) => ({ skill_name: sk })),
+                missing_skills: rawSkills
+                  .filter((sk) => !studentSkillNames.has(sk.toLowerCase()))
+                  .map((sk) => ({ skill_name: sk })),
+              },
+              skills: rawSkills.slice(0, 4),
+            };
+          })
+        : DEMO_JOBS;
 
     // 6. Retrieve persisted tasks or defaults
     let tasks = DEFAULT_TASKS;
@@ -148,10 +240,14 @@ export const dashboardService = {
       },
       stats: {
         careerReadiness: readinessScore,
-        resumeScore: 84, // Demo benchmark for Phase 5
+        resumeScore: latestResumeScore,
+        resumeCount: resumeList.length,
         skillMatch: skillMatchPercentage,
-        interviewScore: 88, // Demo benchmark for Phase 7
-        activeApplications: 4, // Demo benchmark for Phase 6
+        interviewScore,
+        interviewCount: interviewSessionCount,
+        activeApplications: activeApplicationsCount,
+        interviewsCount,
+        projectsScore,
         targetCareer: targetTitle,
       },
       skillsAnalysis: {
@@ -162,7 +258,7 @@ export const dashboardService = {
       },
       tasks,
       activities,
-      recommendedJobs: DEMO_JOBS,
+      recommendedJobs: mappedRecommendedJobs,
     };
   },
 

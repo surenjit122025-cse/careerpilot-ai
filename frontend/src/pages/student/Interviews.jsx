@@ -11,7 +11,6 @@ import {
   Clock,
   Award,
   ChevronRight,
-  ChevronDown,
   BarChart3,
   HelpCircle,
   Send,
@@ -19,22 +18,24 @@ import {
   Target,
   FileText,
   Trash2,
-  Eye,
   ArrowRight,
-  TrendingUp,
   ShieldCheck,
   Code2,
   Cpu,
   Layers,
   MessageSquare,
   Users,
+  Download,
+  Printer,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { interviewService } from '../../services/interviewService';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { useVoiceInterview } from '../../hooks/useVoiceInterview';
 import { InterviewerAudioBadge } from '../../components/interview/InterviewerAudioBadge';
 import { VoiceControls } from '../../components/interview/VoiceControls';
+import { runJavaScriptInSandbox } from '../../utils/codeSandbox';
 
 const INTERVIEW_TYPE_DETAILS = [
   {
@@ -109,7 +110,6 @@ const RUBRIC_NAMES = {
 
 export default function Interviews() {
   const { connected: wsConnected, send, subscribe } = useWebSocket();
-  const [liveStreamFeedback, setLiveStreamFeedback] = useState(null);
 
   // Navigation & View Mode: 'SETUP' | 'ARENA' | 'REPORT' | 'HISTORY'
   const [viewMode, setViewMode] = useState('SETUP');
@@ -133,6 +133,14 @@ export default function Interviews() {
   const [lastEvaluation, setLastEvaluation] = useState(null);
   const [showEvaluationModal, setShowEvaluationModal] = useState(false);
   const [showHints, setShowHints] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [codeLanguage, setCodeLanguage] = useState('JavaScript');
+  const [codeDraft, setCodeDraft] = useState('');
+  const [reviewingCode, setReviewingCode] = useState(false);
+  const [codeReviewResult, setCodeReviewResult] = useState(null);
+  const [runningSandbox, setRunningSandbox] = useState(false);
+  const [sandboxResult, setSandboxResult] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   // Final Report State
   const [finalReport, setFinalReport] = useState(null);
@@ -171,16 +179,35 @@ export default function Interviews() {
     initialAutoRead: false,
   });
 
+  const speakQuestionRef = useRef(voice.speakText);
+  useEffect(() => {
+    speakQuestionRef.current = voice.speakText;
+  }, [voice.speakText]);
+
   // Auto-speak new question if candidate enabled auto-read
   useEffect(() => {
     if (viewMode === 'ARENA' && currentQuestion?.question && voice.autoReadQuestions) {
-      voice.speakText(currentQuestion.question);
+      speakQuestionRef.current?.(currentQuestion.question);
     }
-  }, [currentQuestion?.question_index, viewMode, voice.autoReadQuestions]);
+  }, [currentQuestion?.question_index, currentQuestion?.question, viewMode, voice.autoReadQuestions]);
 
   // Load history on mount
   useEffect(() => {
-    loadHistory();
+    let active = true;
+    (async () => {
+      try {
+        setHistoryLoading(true);
+        const data = await interviewService.getInterviewHistory();
+        if (active) setHistoryData(data);
+      } catch (err) {
+        console.error('Failed to load interview history:', err);
+      } finally {
+        if (active) setHistoryLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Timer effect during Arena mode
@@ -235,6 +262,10 @@ export default function Interviews() {
       setActiveSession(session);
       setCurrentQuestion(session.current_question);
       setStudentAnswer('');
+      setCodeDraft('');
+      setCodeReviewResult(null);
+      setSandboxResult(null);
+      setScratchpadOpen(false);
       setTimerSeconds(0);
       setLastEvaluation(null);
       setShowEvaluationModal(false);
@@ -288,11 +319,113 @@ export default function Interviews() {
     }
   };
 
+  const handleRunSandbox = async () => {
+    if (codeLanguage !== 'JavaScript') {
+      toast.error('Local browser execution supports JavaScript; use AI Code Review for other languages.');
+      return;
+    }
+    setRunningSandbox(true);
+    try {
+      const result = await runJavaScriptInSandbox(codeDraft);
+      setSandboxResult(result);
+      if (result.ok) {
+        toast.success(`Executed in ${result.durationMs}ms`);
+      } else {
+        toast.error(result.error || 'Sandbox execution failed');
+      }
+    } finally {
+      setRunningSandbox(false);
+    }
+  };
+
+  const handleRunCodeReview = async () => {
+    if (!activeSession?.interview_id || codeDraft.trim().length < 10) {
+      toast.error('Write at least 10 characters of code to review.');
+      return;
+    }
+    try {
+      setReviewingCode(true);
+      const res = await interviewService.reviewCode(activeSession.interview_id, {
+        question: currentQuestion?.question || '',
+        code: codeDraft,
+        language: codeLanguage,
+      });
+      setCodeReviewResult(res);
+      toast.success(
+        `Code review complete (${res?.engine === 'gemini' ? 'Gemini AI' : 'Static Analyzer'})!`
+      );
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not review code snippet');
+    } finally {
+      setReviewingCode(false);
+    }
+  };
+
+  const handleAppendCodeToAnswer = () => {
+    if (!codeDraft.trim()) return;
+    const block = `\n\n\`\`\`${codeLanguage.toLowerCase()}\n${codeDraft.trim()}\n\`\`\``;
+    setStudentAnswer((prev) => `${prev.trim()}${block}`.trim());
+    toast.success(`Attached ${codeLanguage} solution to your answer!`);
+  };
+
+  const handleExportInterviewMarkdown = () => {
+    if (!finalReport) return;
+    const lines = [
+      `# CareerPilot AI — Mock Interview Report`,
+      `- **Role:** ${finalReport.role_title}`,
+      `- **Round Type:** ${finalReport.interview_type}`,
+      `- **Overall Score:** ${finalReport.overall_score}/100 (${finalReport.performance_level || 'Evaluated'})`,
+      `- **Generated:** ${new Date().toLocaleString()}`,
+      ``,
+      `## 7-Dimension Scores`,
+      ...Object.entries(finalReport.dimension_scores || {}).map(
+        ([k, v]) => `- **${RUBRIC_NAMES[k] || k}:** ${v}%`
+      ),
+      ``,
+      `## Strengths`,
+      ...(finalReport.strengths || []).map((s) => `- ${s}`),
+      ``,
+      `## Areas for Growth`,
+      ...(finalReport.weaknesses || []).map((w) => `- ${w}`),
+      ``,
+      `## Actionable Coaching Recommendations`,
+      ...(finalReport.recommendations || []).map((r, i) => `${i + 1}. ${r}`),
+      ``,
+      `## Question-by-Question Transcript`,
+      ...(finalReport.qa_breakdown || []).flatMap((qa, idx) => [
+        `### Q${idx + 1} (${qa.question_type || 'General'}) — Score: ${qa.evaluation?.score || 0}%`,
+        `**Prompt:** ${qa.question}`,
+        ``,
+        `**Your Answer:**`,
+        qa.student_answer || '_No response recorded._',
+        qa.evaluation?.actionable_feedback
+          ? `\n**Coaching Tip:** ${qa.evaluation.actionable_feedback}`
+          : '',
+        ``,
+      ]),
+    ];
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const slug = (finalReport.role_title || 'interview').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    a.download = `careerpilot-interview-${slug}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success('Interview transcript & scorecard downloaded (.md)!');
+  };
+
   // 3. Advance from Evaluation Modal
   const handleAdvanceFromModal = () => {
     voice.stopSpeaking();
     setShowEvaluationModal(false);
     setStudentAnswer('');
+    setCodeDraft('');
+    setCodeReviewResult(null);
+    setSandboxResult(null);
     setTimerSeconds(0);
     setShowHints(false);
 
@@ -303,25 +436,31 @@ export default function Interviews() {
   };
 
   // 4. End Session Early
-  const handleEndEarly = async () => {
+  const handleEndEarly = () => {
     if (!activeSession) return;
-    if (!window.confirm('Are you sure you want to conclude this interview session now? A partial report will be generated.')) {
-      return;
-    }
-    voice.stopListening();
-    voice.stopSpeaking();
-    try {
-      setLoading(true);
-      const report = await interviewService.completeInterview(activeSession.interview_id);
-      setFinalReport(report);
-      setViewMode('REPORT');
-      loadHistory();
-      toast.success('Interview concluded.');
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to complete interview');
-    } finally {
-      setLoading(false);
-    }
+    setConfirmDialog({
+      title: 'Conclude Interview Session',
+      message: 'Are you sure you want to conclude this interview session now? A partial report will be generated.',
+      confirmLabel: 'Conclude & Score',
+      variant: 'warning',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        voice.stopListening();
+        voice.stopSpeaking();
+        try {
+          setLoading(true);
+          const report = await interviewService.completeInterview(activeSession.interview_id);
+          setFinalReport(report);
+          setViewMode('REPORT');
+          loadHistory();
+          toast.success('Interview concluded.');
+        } catch (err) {
+          toast.error(err.response?.data?.message || 'Failed to complete interview');
+        } finally {
+          setLoading(false);
+        }
+      },
+    });
   };
 
   // 5. Review Past Report
@@ -354,7 +493,7 @@ export default function Interviews() {
       };
       setFinalReport(rep);
       setViewMode('REPORT');
-    } catch (err) {
+    } catch {
       toast.error('Failed to load past interview report');
     } finally {
       setLoading(false);
@@ -362,16 +501,23 @@ export default function Interviews() {
   };
 
   // 6. Delete Session
-  const handleDeleteSession = async (interviewId, e) => {
+  const handleDeleteSession = (interviewId, e) => {
     e.stopPropagation();
-    if (!window.confirm('Delete this interview session and history record?')) return;
-    try {
-      await interviewService.deleteInterview(interviewId);
-      toast.success('Interview session deleted');
-      loadHistory();
-    } catch (err) {
-      toast.error('Failed to delete interview session');
-    }
+    setConfirmDialog({
+      title: 'Delete Interview Record',
+      message: 'Delete this interview session and history record? This cannot be undone.',
+      confirmLabel: 'Delete Record',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await interviewService.deleteInterview(interviewId);
+          toast.success('Interview session deleted');
+          loadHistory();
+        } catch {
+          toast.error('Failed to delete interview session');
+        }
+      },
+    });
   };
 
   return (
@@ -738,6 +884,16 @@ export default function Interviews() {
                   )}
                 </div>
 
+                {currentQuestion.adaptive_follow_up && (
+                  <div className="mb-3 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200 flex items-start gap-2">
+                    <Sparkles className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-semibold text-indigo-300">AI Follow-up: </span>
+                      <span>{currentQuestion.adaptive_follow_up}</span>
+                    </div>
+                  </div>
+                )}
+
                 <h2 className="text-lg md:text-xl font-bold text-white leading-relaxed">
                   {currentQuestion.question}
                 </h2>
@@ -796,8 +952,130 @@ export default function Interviews() {
 
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>💡 Tip: Aim for 80-200 words covering context, mechanisms, and metrics.</span>
-                  <span>Press Submit to generate instant 7-dimension rubric scores.</span>
+                  <button
+                    type="button"
+                    onClick={() => setScratchpadOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-indigo-300 font-semibold transition cursor-pointer"
+                  >
+                    <Code2 className="w-3.5 h-3.5" />
+                    <span>{scratchpadOpen ? 'Hide Code Scratchpad' : 'Open Code Scratchpad'}</span>
+                  </button>
                 </div>
+
+                {scratchpadOpen && (
+                  <div className="rounded-2xl border border-indigo-500/30 bg-slate-950/90 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Code2 className="w-4 h-4 text-indigo-400" />
+                        <span className="text-xs font-bold text-white">Algorithm / SQL Code Scratchpad</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {['JavaScript', 'Python', 'SQL', 'TypeScript', 'Java'].map((lang) => (
+                          <button
+                            key={lang}
+                            type="button"
+                            onClick={() => setCodeLanguage(lang)}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                              codeLanguage === lang
+                                ? 'bg-indigo-600 text-white border-indigo-500'
+                                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                            }`}
+                          >
+                            {lang}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={7}
+                      value={codeDraft}
+                      onChange={(e) => setCodeDraft(e.target.value)}
+                      spellCheck={false}
+                      placeholder={`// Write your ${codeLanguage} solution or SQL query here...\nfunction solve(input) {\n  \n}`}
+                      className="w-full rounded-xl border border-slate-800 bg-slate-900 p-3 font-mono text-xs text-emerald-300 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handleAppendCodeToAnswer}
+                        disabled={!codeDraft.trim()}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer disabled:opacity-40"
+                      >
+                        Append Code to Answer
+                      </button>
+                      <div className="flex items-center gap-2">
+                        {codeLanguage === 'JavaScript' && (
+                          <button
+                            type="button"
+                            onClick={handleRunSandbox}
+                            disabled={runningSandbox || !codeDraft.trim()}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>{runningSandbox ? 'Running...' : 'Run JS Sandbox'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleRunCodeReview}
+                          disabled={reviewingCode || codeDraft.trim().length < 10}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>{reviewingCode ? 'Analyzing Complexity...' : 'AI Code Review'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {sandboxResult && (
+                      <div
+                        className={`rounded-xl border p-3.5 space-y-1.5 text-xs font-mono ${
+                          sandboxResult.ok
+                            ? 'border-emerald-500/30 bg-emerald-950/30 text-emerald-200'
+                            : 'border-rose-500/30 bg-rose-950/30 text-rose-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-sans font-bold">
+                          <span>{sandboxResult.ok ? 'Sandbox Console Output' : 'Sandbox Runtime Error'}</span>
+                          <span className="opacity-75">{sandboxResult.durationMs}ms</span>
+                        </div>
+                        {sandboxResult.logs?.length > 0 ? (
+                          <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed">
+                            {sandboxResult.logs.join('\n')}
+                          </pre>
+                        ) : (
+                          sandboxResult.ok && <p className="text-[11px] opacity-75">No console output returned.</p>
+                        )}
+                        {sandboxResult.error && (
+                          <p className="text-[11px] text-rose-300">{sandboxResult.error}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {codeReviewResult && (
+                      <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3.5 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-indigo-300">
+                            Code Quality: {codeReviewResult.score}/100 ({codeReviewResult.language})
+                          </span>
+                          <span className="text-[11px] font-mono text-emerald-400">
+                            Time: {codeReviewResult.time_complexity} • Space: {codeReviewResult.space_complexity}
+                          </span>
+                        </div>
+                        <p className="text-slate-300 leading-relaxed">{codeReviewResult.summary}</p>
+                        {codeReviewResult.improvements?.length > 0 && (
+                          <ul className="list-disc pl-4 text-slate-400 space-y-0.5">
+                            {codeReviewResult.improvements.map((tip, i) => (
+                              <li key={i}>{tip}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -988,17 +1266,33 @@ export default function Interviews() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={handleExportInterviewMarkdown}
+                    className="px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 font-semibold text-xs border border-emerald-500/30 transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    Export Report (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Print / PDF
+                  </button>
                   <button
                     onClick={() => setViewMode('SETUP')}
-                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm shadow-md transition-all flex items-center gap-1.5"
+                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
                     Practice Another Role
                   </button>
                   <button
                     onClick={() => setViewMode('HISTORY')}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm border border-slate-700 transition-all"
+                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition-all cursor-pointer"
                   >
                     View All Past Reports
                   </button>
@@ -1306,6 +1600,16 @@ export default function Interviews() {
           </motion.div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        variant={confirmDialog?.variant || 'danger'}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

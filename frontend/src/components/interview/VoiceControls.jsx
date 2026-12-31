@@ -32,7 +32,7 @@ export function VoiceControls({
     if (!isListening) return 15;
     // Calculate simulated or decibel-adjusted height with organic jitter
     const wave = Math.sin((i / 12) * Math.PI) * (audioLevel * 0.85);
-    const jitter = (Math.random() * 15 - 7.5);
+    const jitter = Math.sin(i * 1.9 + audioLevel * 0.15) * 7.5;
     return Math.max(12, Math.min(100, wave + jitter + 20));
   });
 

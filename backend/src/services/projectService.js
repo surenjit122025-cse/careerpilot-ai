@@ -3,6 +3,7 @@ import { query } from '../config/db.js';
 import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { PROJECT_BLUEPRINTS } from '../config/projectBlueprints.js';
+import { isGeminiConfigured, generateGeminiJson } from './geminiService.js';
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
 
@@ -505,5 +506,120 @@ function formatProjectRow(row) {
     completed_at: row.completed_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
+  };
+}
+
+/**
+ * 5. Generate a Custom AI Project Blueprint on demand (Gemini with deterministic fallback)
+ */
+export async function generateCustomProjectBlueprint(userId, { topic, difficulty = 'Intermediate' } = {}) {
+  const cleanTopic = (topic || '').trim();
+  if (!cleanTopic || cleanTopic.length < 2) {
+    throw new Error('Please enter a topic, target skill, or project idea.');
+  }
+
+  const profileRes = await query(
+    'SELECT id, target_career, preferred_roles FROM student_profiles WHERE user_id = $1',
+    [userId]
+  );
+  if (profileRes.rows.length === 0) {
+    throw new Error('Student profile not found. Please complete profile setup.');
+  }
+  const profile = profileRes.rows[0];
+  const preferredRoles = Array.isArray(profile.preferred_roles) ? profile.preferred_roles : [];
+  const targetCareerTitle = profile.target_career || preferredRoles[0] || 'Software Engineer';
+
+  let bp = null;
+  let engine = 'deterministic';
+
+  if (isGeminiConfigured()) {
+    const geminiBp = await generateGeminiJson({
+      systemPrompt:
+        'You are a staff engineering mentor creating portfolio-worthy capstone blueprints. Return valid JSON with keys: title (string), problem_statement (2 sentences), difficulty ("Beginner"|"Intermediate"|"Advanced"), skills_learned (3-5 strings), technology_stack (3-5 strings), milestones (array of 4 concise objects or strings), expected_outcome (1-2 sentences), rationale (1 sentence explaining career impact).',
+      userPrompt: JSON.stringify({
+        topic_or_skill_focus: cleanTopic,
+        difficulty,
+        target_career: targetCareerTitle,
+      }),
+      maxOutputTokens: 1100,
+    });
+
+    if (geminiBp && typeof geminiBp.title === 'string' && geminiBp.title.trim()) {
+      bp = {
+        title: geminiBp.title.trim(),
+        problem_statement: geminiBp.problem_statement || `Design and implement a production-grade ${cleanTopic} platform tailored for ${targetCareerTitle} roles.`,
+        difficulty: ['Beginner', 'Intermediate', 'Advanced'].includes(geminiBp.difficulty) ? geminiBp.difficulty : difficulty,
+        skills_learned: Array.isArray(geminiBp.skills_learned) && geminiBp.skills_learned.length > 0 ? geminiBp.skills_learned.slice(0, 6) : [cleanTopic, 'System Design', 'Testing'],
+        technology_stack: Array.isArray(geminiBp.technology_stack) && geminiBp.technology_stack.length > 0 ? geminiBp.technology_stack.slice(0, 6) : ['Node.js', 'React', 'PostgreSQL'],
+        milestones: Array.isArray(geminiBp.milestones) && geminiBp.milestones.length > 0
+          ? geminiBp.milestones.slice(0, 5).map((m, i) => (typeof m === 'string' ? { step: i + 1, title: m } : m))
+          : [
+              { step: 1, title: `Architect core ${cleanTopic} data model & API contracts` },
+              { step: 2, title: 'Implement service logic, error handling, and validation' },
+              { step: 3, title: 'Build interactive UI dashboard & end-to-end integration' },
+              { step: 4, title: 'Write automated tests, benchmark performance, and deploy' },
+            ],
+        expected_outcome: geminiBp.expected_outcome || `A deployed ${cleanTopic} portfolio project with benchmarks, automated tests, and architectural documentation.`,
+        career_relevance: {
+          impact_level: 'High',
+          rationale: geminiBp.rationale || `Directly demonstrates hands-on ${cleanTopic} depth for ${targetCareerTitle} interviews.`,
+        },
+        bridges_gaps: [cleanTopic],
+        match_score: 94.0,
+      };
+      engine = 'gemini';
+    }
+  }
+
+  if (!bp) {
+    bp = {
+      title: `${cleanTopic} Production Capstone`,
+      problem_statement: `Build a real-world ${cleanTopic} system solving reliability, observability, and performance challenges commonly tested in ${targetCareerTitle} hiring loops.`,
+      difficulty: ['Beginner', 'Intermediate', 'Advanced'].includes(difficulty) ? difficulty : 'Intermediate',
+      skills_learned: [cleanTopic, 'API Design', 'Automated Testing', 'Deployment'],
+      technology_stack: ['React', 'Node.js', 'PostgreSQL', 'Docker'],
+      milestones: [
+        { step: 1, title: `Design system architecture & ${cleanTopic} module boundaries` },
+        { step: 2, title: 'Build core backend API & persistent data workflow' },
+        { step: 3, title: 'Create responsive frontend interface & real-time telemetry' },
+        { step: 4, title: 'Add integration tests, README benchmarks, and live demo link' },
+      ],
+      expected_outcome: `Deployed, tested ${cleanTopic} portfolio application with documented engineering trade-offs.`,
+      career_relevance: {
+        impact_level: 'High',
+        rationale: `Directly closes the ${cleanTopic} competency gap for ${targetCareerTitle} roles.`,
+      },
+      bridges_gaps: [cleanTopic],
+      match_score: 92.0,
+    };
+  }
+
+  const projectId = crypto.randomUUID();
+  const insertRes = await query(
+    `INSERT INTO projects
+     (id, student_profile_id, title, problem_statement, difficulty, skills_learned, technology_stack, milestones, expected_outcome, career_relevance, career_role_title, match_score, bridges_gaps, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     RETURNING *`,
+    [
+      projectId,
+      profile.id,
+      bp.title,
+      bp.problem_statement,
+      bp.difficulty,
+      JSON.stringify(bp.skills_learned),
+      JSON.stringify(bp.technology_stack),
+      JSON.stringify(bp.milestones),
+      bp.expected_outcome,
+      JSON.stringify(bp.career_relevance),
+      targetCareerTitle,
+      bp.match_score,
+      JSON.stringify(bp.bridges_gaps),
+      'IN_PROGRESS',
+    ]
+  );
+
+  return {
+    ...formatProjectRow(insertRes.rows[0]),
+    engine,
   };
 }

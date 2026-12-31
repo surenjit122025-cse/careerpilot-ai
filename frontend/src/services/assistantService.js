@@ -49,4 +49,20 @@ export const assistantService = {
     const res = await apiClient.delete(`/assistant/conversations/${conversationId}`);
     return res.data?.data;
   },
+
+  /**
+   * Generates a tailored cover pitch, resume emphasis bullets, and prep tips for a job
+   */
+  tailorApplication: async (payload) => {
+    const res = await apiClient.post('/assistant/tailor-application', payload);
+    return res.data?.data;
+  },
+
+  /**
+   * Generates an AI Role Prep Brief (topics, mock questions, ATS keywords) for a job
+   */
+  getJobPrepBrief: async (payload) => {
+    const res = await apiClient.post('/assistant/job-prep', payload);
+    return res.data?.data;
+  },
 };

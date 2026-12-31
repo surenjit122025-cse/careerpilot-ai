@@ -11,6 +11,8 @@ import {
   authorize,
   optionalAuthenticate,
 } from '../middleware/auth.middleware.js';
+import { validateRequest } from '../middleware/validateRequest.js';
+import { createJobSchema } from '../validators/core.validator.js';
 
 const router = express.Router();
 
@@ -23,6 +25,6 @@ router.get('/:id', optionalAuthenticate, getJobById);
 router.post('/:id/match', authenticate, authorize('STUDENT'), matchJob);
 
 // Recruiter / Admin job creation
-router.post('/', authenticate, authorize('RECRUITER', 'ADMIN'), createJob);
+router.post('/', authenticate, authorize('RECRUITER', 'ADMIN'), validateRequest(createJobSchema), createJob);
 
 export default router;

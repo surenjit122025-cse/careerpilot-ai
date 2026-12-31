@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Map, ArrowRight, BookOpen, CheckCircle2, Clock } from 'lucide-react';
+import { Map, ArrowRight, BookOpen, Clock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const ACTIVE_MODULES = [

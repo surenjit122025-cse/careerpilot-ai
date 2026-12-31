@@ -2,11 +2,9 @@ import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Target,
-  Zap,
   AlertCircle,
   CheckCircle2,
   Layers,
-  ChevronRight,
   RefreshCw,
   Search,
   Filter,
@@ -15,15 +13,11 @@ import {
   GitBranch,
   ListOrdered,
   BarChart2,
-  Sparkles,
-  ExternalLink,
-  BookOpen,
-  Award,
-  Clock,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { skillService } from '../../services/skillService';
+import CustomSelect from '../../components/common/CustomSelect';
 
 const PROFICIENCY_COLORS = {
   None: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
@@ -31,14 +25,6 @@ const PROFICIENCY_COLORS = {
   Intermediate: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border-emerald-200',
   Advanced: 'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300 border-purple-200',
   Expert: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border-amber-200',
-};
-
-const PROFICIENCY_RANKS = {
-  None: 0,
-  Beginner: 1,
-  Intermediate: 2,
-  Advanced: 3,
-  Expert: 4,
 };
 
 export default function SkillGapAnalysis() {
@@ -58,7 +44,32 @@ export default function SkillGapAnalysis() {
 
   // Initial load
   useEffect(() => {
-    loadData();
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const [gaps, graph, careers] = await Promise.all([
+          skillService.getSkillGaps(null),
+          skillService.getSkillGraph(null),
+          skillService.getCareersList(),
+        ]);
+        if (!active) return;
+        setGapData(gaps);
+        setGraphData(graph);
+        if (careers && careers.length > 0) setCareerRoles(careers);
+        if (gaps?.target_role?.id) setSelectedRoleId(gaps.target_role.id);
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load skill gap data:', err);
+          toast.error('Unable to compute skill gaps. Please check your network connection.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadData = async (roleId = null, isRefresh = false) => {
@@ -166,10 +177,6 @@ export default function SkillGapAnalysis() {
         
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-400/30">
-              <Sparkles size={14} />
-              <span>Skill Gap & Competency Engine</span>
-            </div>
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
               Skill Gap & Dependency Architecture
             </h1>
@@ -184,23 +191,22 @@ export default function SkillGapAnalysis() {
 
           {/* Quick Target Role Switcher & Refresh */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
-              <select
-                value={selectedRoleId}
-                onChange={(e) => handleRoleChange(e.target.value)}
-                disabled={switchingRole}
-                className="bg-white/10 hover:bg-white/15 border border-white/20 text-white text-sm rounded-xl px-4 py-2.5 pr-8 focus:outline-none focus:ring-2 focus:ring-blue-400 transition cursor-pointer appearance-none"
-              >
-                {careerRoles.map((role) => (
-                  <option key={role.id} value={role.id} className="bg-gray-900 text-white">
-                    {role.title} ({role.domain})
-                  </option>
-                ))}
-              </select>
-              <div className="absolute right-3 top-3 pointer-events-none text-white/60">
-                <ChevronRight size={16} className="rotate-90" />
-              </div>
-            </div>
+            <CustomSelect
+              variant="glass"
+              icon={Target}
+              disabled={switchingRole}
+              value={selectedRoleId}
+              onChange={handleRoleChange}
+              placeholder="Select target career role"
+              ariaLabel="Switch target career role"
+              className="min-w-[240px]"
+              menuClassName="right-0"
+              options={careerRoles.map((role) => ({
+                value: role.id,
+                label: role.title,
+                description: role.domain,
+              }))}
+            />
 
             <button
               onClick={() => loadData(selectedRoleId, true)}
@@ -715,7 +721,6 @@ export default function SkillGapAnalysis() {
                   <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                     {filteredMatrix.map((item) => {
                       const curRank = item.current_rank;
-                      const reqRank = item.required_rank;
 
                       return (
                         <tr

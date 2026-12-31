@@ -1,6 +1,12 @@
 import { apiClient } from './api';
 
 export const profileService = {
+  // Fetch public shareable student portfolio (no auth required)
+  getPublicPortfolio: async (profileId) => {
+    const res = await apiClient.get(`/profile/public/${profileId}`);
+    return res.data?.data;
+  },
+
   // Fetch current student profile with skills
   getProfile: async () => {
     const res = await apiClient.get('/profile');
@@ -10,6 +16,24 @@ export const profileService = {
   // Update profile details
   updateProfile: async (profileData) => {
     const res = await apiClient.put('/profile', profileData);
+    return res.data?.data;
+  },
+
+  // Upload or replace profile picture
+  uploadAvatar: async (file) => {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const res = await apiClient.post('/profile/avatar', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return res.data?.data;
+  },
+
+  // Remove profile picture
+  removeAvatar: async () => {
+    const res = await apiClient.delete('/profile/avatar');
     return res.data?.data;
   },
 

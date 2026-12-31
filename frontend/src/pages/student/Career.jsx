@@ -10,10 +10,6 @@ export default function Career() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -23,12 +19,34 @@ export default function Career() {
       ]);
       setCurrentCareer(currentRes.data.data);
       setRecommendations(recsRes.data.data || []);
-    } catch (e) {
+    } catch {
       toast.error('Failed to load career data');
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [currentRes, recsRes] = await Promise.all([
+          axios.get('/career/current'),
+          axios.get('/career/recommendations')
+        ]);
+        if (!active) return;
+        setCurrentCareer(currentRes.data.data);
+        setRecommendations(recsRes.data.data || []);
+      } catch {
+        if (active) toast.error('Failed to load career data');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const generateRecommendations = async () => {
     setGenerating(true);
@@ -36,7 +54,7 @@ export default function Career() {
       const res = await axios.post('/career/recommend');
       setRecommendations(res.data.data || []);
       toast.success('AI recommendations generated successfully');
-    } catch (e) {
+    } catch {
       toast.error('Failed to generate recommendations');
     } finally {
       setGenerating(false);
@@ -48,7 +66,7 @@ export default function Career() {
       await axios.post('/career/select', { career_role_id: id });
       toast.success('Target career updated successfully');
       fetchData();
-    } catch (e) {
+    } catch {
       toast.error('Failed to set target career');
     }
   };

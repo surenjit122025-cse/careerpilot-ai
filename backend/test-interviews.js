@@ -322,6 +322,21 @@ async function runTests() {
       studentHeaders
     );
 
+    // Call code scratchpad review before deleting
+    const codeReviewRes = await makeRequest(
+      'POST',
+      `/api/interviews/${sysInterviewId}/code-review`,
+      {
+        language: 'JavaScript',
+        question: 'Encode and decode short URLs',
+        code: 'function encode(id) { const chars = "0123456789abcdef"; let res = ""; while (id > 0) { res = chars[id % 16] + res; id = Math.floor(id / 16); } return res || "0"; }',
+      },
+      studentHeaders
+    );
+    assert(codeReviewRes.statusCode === 200, 'POST /api/interviews/:id/code-review returns 200 OK');
+    assert(typeof codeReviewRes.data?.data?.time_complexity === 'string', 'Code review returns time complexity estimate');
+    assert(typeof codeReviewRes.data?.data?.score === 'number', 'Code review returns numeric score');
+
     // Call explicit completion
     const compRes = await makeRequest('POST', `/api/interviews/${sysInterviewId}/complete`, null, studentHeaders);
     assert(compRes.statusCode === 200, 'Interview manually completed via POST /complete');

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Bell,
   CheckCircle2,
@@ -15,23 +15,17 @@ import {
   Sliders,
   Check,
   Trash2,
-  ExternalLink,
   RefreshCw,
-  Filter,
   Sparkles,
-  AlertTriangle,
   ChevronRight,
   X,
   Volume2,
   ShieldCheck,
-  Send
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { notificationService } from '../../services/notificationService';
 
 export default function Notifications() {
-  const navigate = useNavigate();
-
   // State
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -49,8 +43,8 @@ export default function Notifications() {
     assessment_results: true,
     skill_milestones: true,
   });
-  const [updatingPrefs, setUpdatingPrefs] = useState(false);
   const [testingDispatch, setTestingDispatch] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Load notifications and preferences
   const loadData = useCallback(async (isRefresh = false) => {
@@ -65,6 +59,7 @@ export default function Notifications() {
 
       setNotifications(notifsData.notifications || []);
       setUnreadCount(notifsData.unread_count || 0);
+      setNowMs(Date.now());
       if (prefsData) {
         setPreferences(prefsData);
       }
@@ -84,8 +79,34 @@ export default function Notifications() {
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const [notifsData, prefsData] = await Promise.all([
+          notificationService.getNotifications({ limit: 50 }),
+          notificationService.getPreferences(),
+        ]);
+        if (!active) return;
+        setNotifications(notifsData.notifications || []);
+        setUnreadCount(notifsData.unread_count || 0);
+        setNowMs(Date.now());
+        if (prefsData) {
+          setPreferences(prefsData);
+        }
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load notifications', err);
+          toast.error('Unable to fetch notifications');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Handle Mark as Read
   const handleMarkAsRead = async (id, e) => {
@@ -97,7 +118,7 @@ export default function Notifications() {
       );
       setUnreadCount((c) => Math.max(0, c - 1));
       toast.success('Marked as read');
-    } catch (err) {
+    } catch {
       toast.error('Failed to update notification');
     }
   };
@@ -114,7 +135,7 @@ export default function Notifications() {
         icon: '✓',
         style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' },
       });
-    } catch (err) {
+    } catch {
       toast.error('Failed to mark all as read');
     }
   };
@@ -130,7 +151,7 @@ export default function Notifications() {
       }
       setNotifications((prev) => prev.filter((n) => n.id !== id));
       toast.success('Notification removed');
-    } catch (err) {
+    } catch {
       toast.error('Failed to remove notification');
     }
   };
@@ -140,17 +161,14 @@ export default function Notifications() {
     const updated = { ...preferences, [key]: !preferences[key] };
     setPreferences(updated);
     try {
-      setUpdatingPrefs(true);
       await notificationService.updatePreferences(updated);
       toast.success('Preferences updated', {
         style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' },
       });
-    } catch (err) {
+    } catch {
       toast.error('Failed to save preference');
       // Revert on error
       setPreferences(preferences);
-    } finally {
-      setUpdatingPrefs(false);
     }
   };
 
@@ -188,6 +206,7 @@ export default function Notifications() {
       if (res) {
         setNotifications((prev) => [res, ...prev]);
         setUnreadCount((c) => c + 1);
+        setNowMs(Date.now());
         toast.success(`Dispatched simulated alert (${res.delivery_channel})`, {
           icon: '🔔',
           style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' },
@@ -198,7 +217,7 @@ export default function Notifications() {
           style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' },
         });
       }
-    } catch (err) {
+    } catch {
       toast.error('Failed to dispatch alert');
     } finally {
       setTestingDispatch(false);
@@ -286,8 +305,7 @@ export default function Notifications() {
   const formatTime = (isoString) => {
     if (!isoString) return 'Just now';
     const date = new Date(isoString);
-    const now = new Date();
-    const diffSec = Math.floor((now - date) / 1000);
+    const diffSec = Math.floor((nowMs - date.getTime()) / 1000);
 
     if (diffSec < 60) return 'Just now';
     if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;

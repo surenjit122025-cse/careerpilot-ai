@@ -1,0 +1,24 @@
+{
+  "name": "CareerPilot AI — Personal Career OS",
+  "short_name": "CareerPilot",
+  "description": "AI-powered resume intelligence, adaptive skill assessments, learning roadmaps, mock voice interviews, and smart India tech job matching.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#4f46e5",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS student_profiles (
     full_name VARCHAR(255) NOT NULL,
     headline VARCHAR(255),
     bio TEXT,
+    avatar_url TEXT,
     education_level VARCHAR(100),
     college VARCHAR(255),
     degree VARCHAR(100),

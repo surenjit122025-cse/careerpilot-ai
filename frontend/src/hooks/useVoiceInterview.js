@@ -14,13 +14,17 @@ export function useVoiceInterview({
   // ── Speech Recognition (STT) States ─────────────────────────────────────────
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
-  const [sttSupported, setSttSupported] = useState(false);
+  const [sttSupported] = useState(() =>
+    typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
+  );
   const [micPermissionDenied, setMicPermissionDenied] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0); // 0 to 100 for visualizer
 
   // ── Speech Synthesis (TTS) States ───────────────────────────────────────────
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [ttsSupported, setTtsSupported] = useState(false);
+  const [ttsSupported] = useState(() =>
+    typeof window !== 'undefined' && 'speechSynthesis' in window
+  );
   const [voices, setVoices] = useState([]);
   const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
   const [speechRate, setSpeechRate] = useState(1.0);
@@ -33,16 +37,41 @@ export function useVoiceInterview({
   const analyserRef = useRef(null);
   const animFrameRef = useRef(null);
   const mediaStreamRef = useRef(null);
+  const onTranscriptChangeRef = useRef(onTranscriptChange);
+  const onSpeechChunkRef = useRef(onSpeechChunk);
+  const selectedVoiceURIRef = useRef(selectedVoiceURI);
+
+  useEffect(() => {
+    onTranscriptChangeRef.current = onTranscriptChange;
+    onSpeechChunkRef.current = onSpeechChunk;
+    selectedVoiceURIRef.current = selectedVoiceURI;
+  }, [onTranscriptChange, onSpeechChunk, selectedVoiceURI]);
+
+  const stopAudioAnalyser = useCallback(() => {
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      try {
+        audioContextRef.current.close();
+      } catch {}
+      audioContextRef.current = null;
+    }
+    setAudioLevel(0);
+  }, []);
 
   // ── Check Browser Support on Mount ──────────────────────────────────────────
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return undefined;
 
-    // Check STT
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
-      setSttSupported(true);
       const recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
@@ -69,14 +98,10 @@ export function useVoiceInterview({
         setInterimTranscript(currentInterim);
 
         if (currentFinal) {
-          if (onTranscriptChange) {
-            onTranscriptChange(currentFinal.trim());
-          }
-          if (onSpeechChunk) {
-            onSpeechChunk(currentFinal.trim(), true);
-          }
-        } else if (currentInterim && onSpeechChunk) {
-          onSpeechChunk(currentInterim, false);
+          onTranscriptChangeRef.current?.(currentFinal.trim());
+          onSpeechChunkRef.current?.(currentFinal.trim(), true);
+        } else if (currentInterim) {
+          onSpeechChunkRef.current?.(currentInterim, false);
         }
       };
 
@@ -87,21 +112,16 @@ export function useVoiceInterview({
           setIsListening(false);
           shouldListenRef.current = false;
           toast.error('Microphone access was denied. Please allow microphone permissions in your browser.');
-        } else if (event.error === 'no-speech') {
-          // Normal pause in speech, keep listening if user hasn't explicitly stopped
         } else if (event.error === 'network') {
           toast.error('Speech recognition network error. Please check your connection.');
         }
       };
 
       recognition.onend = () => {
-        // If user still wants to listen, auto-restart (SpeechRecognition auto-stops after silence)
         if (shouldListenRef.current) {
           try {
             recognition.start();
-          } catch (e) {
-            // Already started or restarting
-          }
+          } catch {}
         } else {
           setIsListening(false);
           setInterimTranscript('');
@@ -112,21 +132,16 @@ export function useVoiceInterview({
       recognitionRef.current = recognition;
     }
 
-    // Check TTS
     if ('speechSynthesis' in window) {
-      setTtsSupported(true);
-
       const updateVoices = () => {
         const available = window.speechSynthesis.getVoices();
-        // Filter English voices or return all
         const englishVoices = available.filter((v) =>
           v.lang.toLowerCase().startsWith('en')
         );
         const voiceList = englishVoices.length > 0 ? englishVoices : available;
         setVoices(voiceList);
 
-        // Pick preferred default: Google US English, Samantha, or first English voice
-        if (!selectedVoiceURI && voiceList.length > 0) {
+        if (!selectedVoiceURIRef.current && voiceList.length > 0) {
           const preferred =
             voiceList.find((v) => v.name.includes('Google') || v.name.includes('Natural')) ||
             voiceList.find((v) => v.default) ||
@@ -151,7 +166,7 @@ export function useVoiceInterview({
       }
       stopAudioAnalyser();
     };
-  }, []);
+  }, [stopAudioAnalyser]);
 
   // ── Web Audio Analyser (Real Decibel Waveform) ─────────────────────────────
   const startAudioAnalyser = async () => {
@@ -200,24 +215,6 @@ export function useVoiceInterview({
     }
   };
 
-  const stopAudioAnalyser = () => {
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
-    }
-    if (audioContextRef.current) {
-      try {
-        audioContextRef.current.close();
-      } catch {}
-      audioContextRef.current = null;
-    }
-    setAudioLevel(0);
-  };
-
   // ── Candidate STT Controls ──────────────────────────────────────────────────
   const startListening = useCallback(async () => {
     if (!sttSupported || !recognitionRef.current) {
@@ -256,7 +253,7 @@ export function useVoiceInterview({
     setIsListening(false);
     setInterimTranscript('');
     stopAudioAnalyser();
-  }, []);
+  }, [stopAudioAnalyser]);
 
   const toggleListening = useCallback(() => {
     if (isListening) {

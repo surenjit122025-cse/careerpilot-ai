@@ -1,19 +1,21 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 
+const THEME_STORAGE_KEY = 'careerpilot_theme_v11';
+
 const ThemeContext = createContext({
-  theme: 'dark',
-  isDark: true,
+  theme: 'light',
+  isDark: false,
   toggleTheme: () => {},
-  setTheme: () => {}
+  setTheme: () => {},
 });
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => {
-    const saved = localStorage.getItem('careerpilot_theme');
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'light' || saved === 'dark') {
       return saved;
     }
-    return 'dark'; // Default to dark
+    return 'light'; // Option 2: Crisp Porcelain & Royal Cobalt default
   });
 
   const isDark = theme === 'dark';
@@ -24,12 +26,12 @@ export function ThemeProvider({ children }) {
       root.classList.add('dark');
       root.classList.remove('light');
       root.setAttribute('data-theme', 'dark');
-      localStorage.setItem('careerpilot_theme', 'dark');
+      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
     } else {
       root.classList.remove('dark');
       root.classList.add('light');
       root.setAttribute('data-theme', 'light');
-      localStorage.setItem('careerpilot_theme', 'light');
+      localStorage.setItem(THEME_STORAGE_KEY, 'light');
     }
   }, [theme]);
 
@@ -50,6 +52,7 @@ export function ThemeProvider({ children }) {
   );
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function useTheme() {
   const context = useContext(ThemeContext);
   if (!context) {

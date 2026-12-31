@@ -1,5 +1,13 @@
 import { query } from '../config/db.js';
+import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
+import { sendEmail } from './emailService.js';
+import {
+  jobApplicationSubmittedEmail,
+  applicationStatusUpdateEmail,
+  buildInterviewCalendarIcs,
+} from './emailTemplates.js';
+import { notificationService } from './notificationService.js';
 
 export const VALID_STATUSES = [
   'SAVED',
@@ -10,17 +18,249 @@ export const VALID_STATUSES = [
   'OFFER',
 ];
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /**
- * Helper to retrieve student_profile_id from user_id
+ * Helper to retrieve student_profile_id and full_name from user_id
  */
-async function getProfileId(userId) {
-  const res = await query('SELECT id FROM student_profiles WHERE user_id = $1', [userId]);
+async function getStudentProfile(userId) {
+  const res = await query('SELECT id, full_name FROM student_profiles WHERE user_id = $1', [userId]);
   if (res.rows.length === 0) {
     const error = new Error('Student profile not found. Please complete onboarding.');
     error.statusCode = 404;
     throw error;
   }
-  return res.rows[0].id;
+  return res.rows[0];
+}
+
+async function getProfileId(userId) {
+  const profile = await getStudentProfile(userId);
+  return profile.id;
+}
+
+/**
+ * Sends a confirmation email with job & submission details to the applicant.
+ * Never throws so application persistence is never blocked by transient email errors.
+ */
+async function dispatchApplicationConfirmationEmail({ userId, profileName, application, metadata = {} }) {
+  try {
+    let recipientEmail = typeof metadata.applicant_email === 'string'
+      ? metadata.applicant_email.trim().toLowerCase()
+      : '';
+
+    if (!EMAIL_PATTERN.test(recipientEmail)) {
+      const userRes = await query('SELECT email FROM users WHERE id = $1', [userId]);
+      recipientEmail = userRes.rows?.[0]?.email?.trim().toLowerCase() || '';
+    }
+
+    if (!EMAIL_PATTERN.test(recipientEmail)) {
+      return { attempted: false, sent: false, recipient: null };
+    }
+
+    const studentName =
+      (typeof metadata.applicant_name === 'string' && metadata.applicant_name.trim()) ||
+      profileName ||
+      recipientEmail.split('@')[0];
+
+    const frontendBaseUrl = (process.env.FRONTEND_URL || config.corsOrigin || 'http://localhost:5173')
+      .split(',')[0]
+      .trim()
+      .replace(/\/+$/, '');
+    const actionUrl = `${frontendBaseUrl}/applications`;
+
+    const appliedDateDisplay = application.applied_date
+      ? String(application.applied_date).split('T')[0]
+      : new Date().toISOString().split('T')[0];
+
+    const subject = `Application Submitted: ${application.role_title} at ${application.company_name} — CareerPilot AI`;
+
+    const html = jobApplicationSubmittedEmail({
+      studentName,
+      companyName: application.company_name,
+      roleTitle: application.role_title,
+      location: application.location,
+      workMode: metadata.work_mode || null,
+      salaryRange: application.salary_range,
+      status: application.status || 'APPLIED',
+      appliedDate: appliedDateDisplay,
+      matchScore: metadata.match_score ?? null,
+      resumeLabel: metadata.resume_label || null,
+      availability: metadata.availability || null,
+      relocation: metadata.relocation || null,
+      expectedSalary: metadata.expected_salary || null,
+      coverLetter: metadata.cover_letter || null,
+      actionUrl,
+    });
+
+    const textLines = [
+      `Hi ${studentName},`,
+      '',
+      `Your application for ${application.role_title} at ${application.company_name} has been submitted on CareerPilot AI.`,
+      '',
+      `Company: ${application.company_name}`,
+      `Role: ${application.role_title}`,
+      `Location: ${application.location || 'India'}${metadata.work_mode ? ` (${metadata.work_mode})` : ''}`,
+      application.salary_range ? `Compensation: ${application.salary_range}` : null,
+      `Status: ${application.status || 'APPLIED'}`,
+      `Submitted On: ${appliedDateDisplay}`,
+      metadata.resume_label ? `Attached Resume: ${metadata.resume_label}` : null,
+      metadata.availability ? `Availability: ${metadata.availability}` : null,
+      metadata.relocation ? `Work Setup: ${metadata.relocation}` : null,
+      metadata.expected_salary ? `Expected CTC: ${metadata.expected_salary}` : null,
+      metadata.cover_letter ? `\nCover Note:\n${String(metadata.cover_letter).trim()}` : null,
+      '',
+      `Track your application status: ${actionUrl}`,
+    ].filter((line) => line !== null);
+
+    const emailResult = await sendEmail({
+      to: recipientEmail,
+      subject,
+      html,
+      text: textLines.join('\n'),
+    });
+
+    return {
+      attempted: true,
+      sent: Boolean(emailResult?.sent),
+      recipient: recipientEmail,
+      message_id: emailResult?.id || null,
+      error: emailResult?.sent ? null : emailResult?.error || null,
+    };
+  } catch (err) {
+    logger.warn('Failed to dispatch job application confirmation email', {
+      userId,
+      applicationId: application?.id,
+      error: err.message,
+    });
+    return { attempted: true, sent: false, recipient: null, error: err.message };
+  }
+}
+
+const STATUS_UPDATE_EMAIL_STAGES = new Set(['ASSESSMENT', 'INTERVIEW', 'OFFER', 'REJECTED']);
+
+/**
+ * Sends a status-change notification email (plus .ics invite for INTERVIEW stage).
+ */
+async function dispatchApplicationStatusEmail({ userId, profileName, previousStatus, application, metadata = {} }) {
+  try {
+    let recipientEmail = typeof metadata.applicant_email === 'string'
+      ? metadata.applicant_email.trim().toLowerCase()
+      : '';
+
+    if (!EMAIL_PATTERN.test(recipientEmail)) {
+      const userRes = await query('SELECT email FROM users WHERE id = $1', [userId]);
+      recipientEmail = userRes.rows?.[0]?.email?.trim().toLowerCase() || '';
+    }
+
+    if (!EMAIL_PATTERN.test(recipientEmail)) {
+      return { attempted: false, sent: false, recipient: null };
+    }
+
+    const studentName =
+      (typeof metadata.applicant_name === 'string' && metadata.applicant_name.trim()) ||
+      profileName ||
+      recipientEmail.split('@')[0];
+
+    const frontendBaseUrl = (process.env.FRONTEND_URL || config.corsOrigin || 'http://localhost:5173')
+      .split(',')[0]
+      .trim()
+      .replace(/\/+$/, '');
+    const actionUrl = `${frontendBaseUrl}/applications`;
+    const prepUrl = `${frontendBaseUrl}/interviews`;
+
+    const subjectMap = {
+      ASSESSMENT: `Assessment Stage: ${application.role_title} at ${application.company_name}`,
+      INTERVIEW: `Interview Stage: ${application.role_title} at ${application.company_name}`,
+      OFFER: `Offer Update: ${application.role_title} at ${application.company_name}`,
+      REJECTED: `Application Update: ${application.role_title} at ${application.company_name}`,
+    };
+
+    const subject = `${subjectMap[application.status] || `Status Update (${application.status})`} — CareerPilot AI`;
+
+    const html = applicationStatusUpdateEmail({
+      studentName,
+      companyName: application.company_name,
+      roleTitle: application.role_title,
+      previousStatus,
+      newStatus: application.status,
+      interviewDate: application.interview_date,
+      location: application.location,
+      notes: application.notes,
+      actionUrl,
+      prepUrl,
+    });
+
+    const attachments = [];
+    if (application.status === 'INTERVIEW' && application.interview_date) {
+      const icsContent = buildInterviewCalendarIcs({
+        companyName: application.company_name,
+        roleTitle: application.role_title,
+        interviewDate: application.interview_date,
+        location: application.location,
+        notes: application.notes,
+      });
+      if (icsContent) {
+        attachments.push({
+          filename: 'interview-invite.ics',
+          content: icsContent,
+          contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+        });
+      }
+    }
+
+    const text = [
+      `Hi ${studentName},`,
+      '',
+      `Your application for ${application.role_title} at ${application.company_name} moved from ${previousStatus} to ${application.status}.`,
+      application.interview_date ? `Interview Date: ${application.interview_date}` : null,
+      '',
+      `View your pipeline: ${application.status === 'INTERVIEW' ? prepUrl : actionUrl}`,
+    ]
+      .filter((line) => line !== null)
+      .join('\n');
+
+    const emailResult = await sendEmail({
+      to: recipientEmail,
+      subject,
+      html,
+      text,
+      attachments: attachments.length > 0 ? attachments : undefined,
+    });
+
+    return {
+      attempted: true,
+      sent: Boolean(emailResult?.sent),
+      recipient: recipientEmail,
+      message_id: emailResult?.id || null,
+      has_calendar_invite: attachments.length > 0,
+      error: emailResult?.sent ? null : emailResult?.error || null,
+    };
+  } catch (err) {
+    logger.warn('Failed to dispatch application status email', {
+      userId,
+      applicationId: application?.id,
+      error: err.message,
+    });
+    return { attempted: true, sent: false, recipient: null, error: err.message };
+  }
+}
+
+/**
+ * Records an in-app notification (and pushes via WebSocket) for application activity.
+ */
+async function recordApplicationInAppNotification(userId, { title, message, type = 'APPLICATION_DEADLINE', action_url = '/applications', metadata = {} }) {
+  try {
+    await notificationService.createNotification(userId, {
+      title,
+      message,
+      type,
+      delivery_channel: 'IN_APP',
+      action_url,
+      metadata,
+    });
+  } catch (err) {
+    logger.warn('Failed to record in-app application notification', { userId, error: err.message });
+  }
 }
 
 /**
@@ -76,7 +316,8 @@ export function calculateStatistics(applications = []) {
  * 1. Create a new job application record
  */
 export async function createApplication(userId, data) {
-  const profileId = await getProfileId(userId);
+  const profile = await getStudentProfile(userId);
+  const profileId = profile.id;
 
   const {
     job_id = null,
@@ -92,6 +333,15 @@ export async function createApplication(userId, data) {
     job_url = null,
     contact_person = null,
     contact_email = null,
+    applicant_email = null,
+    applicant_name = null,
+    work_mode = null,
+    resume_label = null,
+    match_score = null,
+    availability = null,
+    relocation = null,
+    expected_salary = null,
+    cover_letter = null,
   } = data;
 
   if (!company_name || !company_name.trim()) {
@@ -145,7 +395,44 @@ export async function createApplication(userId, data) {
     contact_email,
   ]);
 
-  return res.rows[0];
+  const createdApplication = res.rows[0];
+
+  if (normalizedStatus === 'APPLIED') {
+    const emailNotification = await dispatchApplicationConfirmationEmail({
+      userId,
+      profileName: profile.full_name,
+      application: createdApplication,
+      metadata: {
+        applicant_email,
+        applicant_name,
+        work_mode,
+        resume_label,
+        match_score,
+        availability,
+        relocation,
+        expected_salary,
+        cover_letter,
+      },
+    });
+    await recordApplicationInAppNotification(userId, {
+      title: `Application Submitted: ${createdApplication.role_title}`,
+      message: `Your application to ${createdApplication.company_name} has been recorded${emailNotification.sent ? ` and confirmation sent to ${emailNotification.recipient}` : ''}.`,
+      type: 'APPLICATION_DEADLINE',
+      action_url: '/applications',
+      metadata: {
+        application_id: createdApplication.id,
+        company_name: createdApplication.company_name,
+        role_title: createdApplication.role_title,
+        status: createdApplication.status,
+      },
+    });
+    return {
+      ...createdApplication,
+      email_notification: emailNotification,
+    };
+  }
+
+  return createdApplication;
 }
 
 /**
@@ -251,7 +538,8 @@ export async function getApplicationById(userId, applicationId) {
  * 4. Update an existing application (e.g. Kanban status drag, updating notes/interview date)
  */
 export async function updateApplication(userId, applicationId, updateData) {
-  const profileId = await getProfileId(userId);
+  const profile = await getStudentProfile(userId);
+  const profileId = profile.id;
   const existing = await getApplicationById(userId, applicationId);
 
   const allowedColumns = [
@@ -315,7 +603,69 @@ export async function updateApplication(userId, applicationId, updateData) {
   `;
 
   const res = await query(updateSql, values);
-  return res.rows[0];
+  const updatedApplication = res.rows[0];
+
+  if (existing.status === 'SAVED' && updatedApplication?.status === 'APPLIED') {
+    const emailNotification = await dispatchApplicationConfirmationEmail({
+      userId,
+      profileName: profile.full_name,
+      application: updatedApplication,
+      metadata: {
+        applicant_email: updateData.applicant_email || null,
+        applicant_name: updateData.applicant_name || null,
+      },
+    });
+    await recordApplicationInAppNotification(userId, {
+      title: `Application Submitted: ${updatedApplication.role_title}`,
+      message: `Moved ${updatedApplication.company_name} from Saved to Applied.`,
+      type: 'APPLICATION_DEADLINE',
+      action_url: '/applications',
+      metadata: {
+        application_id: updatedApplication.id,
+        company_name: updatedApplication.company_name,
+        status: updatedApplication.status,
+      },
+    });
+    return {
+      ...updatedApplication,
+      email_notification: emailNotification,
+    };
+  }
+
+  if (
+    updatedApplication &&
+    existing.status !== updatedApplication.status &&
+    STATUS_UPDATE_EMAIL_STAGES.has(updatedApplication.status)
+  ) {
+    const emailNotification = await dispatchApplicationStatusEmail({
+      userId,
+      profileName: profile.full_name,
+      previousStatus: existing.status,
+      application: updatedApplication,
+      metadata: {
+        applicant_email: updateData.applicant_email || null,
+        applicant_name: updateData.applicant_name || null,
+      },
+    });
+    await recordApplicationInAppNotification(userId, {
+      title: `${updatedApplication.company_name}: Moved to ${updatedApplication.status}`,
+      message: `Your application for ${updatedApplication.role_title} at ${updatedApplication.company_name} is now in the ${updatedApplication.status} stage.`,
+      type: updatedApplication.status === 'INTERVIEW' ? 'INTERVIEW_REMINDER' : 'APPLICATION_DEADLINE',
+      action_url: updatedApplication.status === 'INTERVIEW' ? '/interviews' : '/applications',
+      metadata: {
+        application_id: updatedApplication.id,
+        company_name: updatedApplication.company_name,
+        previous_status: existing.status,
+        new_status: updatedApplication.status,
+      },
+    });
+    return {
+      ...updatedApplication,
+      email_notification: emailNotification,
+    };
+  }
+
+  return updatedApplication;
 }
 
 /**

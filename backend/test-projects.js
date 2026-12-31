@@ -233,6 +233,16 @@ async function runTests() {
     const urlShortener = backendProjects.find(p => p.title.includes('URL Shortener') || p.skills_learned.includes('Redis'));
     assert(!!urlShortener, 'Found distributed systems project recommended for Backend Developer');
 
+    const customBpRes = await makeRequest('POST', '/api/projects/blueprint', {
+      topic: 'Distributed Rate Limiter',
+      difficulty: 'Advanced',
+    }, {
+      authorization: `Bearer ${backendToken}`,
+    });
+    assert(customBpRes.statusCode === 201, 'POST /api/projects/blueprint generates custom blueprint (201)');
+    assert(customBpRes.data?.data?.difficulty === 'Advanced', 'Custom blueprint preserves difficulty');
+    assert(Array.isArray(customBpRes.data?.data?.milestones) && customBpRes.data.data.milestones.length >= 3, 'Custom blueprint includes milestones');
+
     // --- Step 7: RBAC & Security Validation ---
     console.log('\n--- Step 7: RBAC & Security Boundaries ---');
     const recruiterEmail = `recruiter.projects.${Date.now()}@agency.com`;

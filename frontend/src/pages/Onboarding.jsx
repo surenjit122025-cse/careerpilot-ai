@@ -18,11 +18,11 @@ import {
   Compass,
   MapPin,
   Building,
-  Award,
-  Layers
+  Award
 } from 'lucide-react';
 import { profileService } from '../services/profileService';
 import { useAuth } from '../context/AuthContext';
+import CustomSelect from '../components/common/CustomSelect';
 
 const STEPS = [
   { id: 1, title: 'Personal', icon: User, desc: 'Basic info & contact' },
@@ -107,7 +107,7 @@ export default function Onboarding() {
   const [successBanner, setSuccessBanner] = useState('');
 
   // Form State
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => ({
     fullName: '',
     location: '',
     college: '',
@@ -122,7 +122,7 @@ export default function Onboarding() {
     workPreference: 'Flexible',
     headline: '',
     bio: '',
-  });
+  }));
 
   // Skills State
   const [catalogSkills, setCatalogSkills] = useState([]);
@@ -132,7 +132,6 @@ export default function Onboarding() {
   const [activeCategory, setActiveCategory] = useState('All');
   const [activeProficiency, setActiveProficiency] = useState('Intermediate');
   const [selectedRoleInput, setSelectedRoleInput] = useState('');
-  const [domainInput, setDomainInput] = useState('');
   const [locationInput, setLocationInput] = useState('');
 
   // Validation errors per step
@@ -420,7 +419,7 @@ export default function Onboarding() {
           <span>Student Onboarding Wizard</span>
         </div>
         <h1 className="text-3xl font-bold text-white tracking-tight">
-          Welcome to <span className="bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">CareerPilot AI</span>
+          Welcome to <span className="bg-gradient-to-r from-indigo-500 via-blue-500 to-sky-500 bg-clip-text text-transparent">CareerPilot AI</span>
         </h1>
         <p className="text-slate-400 text-sm max-w-xl mx-auto">
           Set up your academic baseline and technical aspirations to personalize your AI career readiness trajectory.
@@ -641,20 +640,14 @@ export default function Onboarding() {
                   <label className="text-xs font-medium text-slate-300">
                     Degree Program <span className="text-red-400">*</span>
                   </label>
-                  <select
+                  <CustomSelect
+                    searchable={false}
                     value={formData.degree}
-                    onChange={(e) => setFormData({ ...formData, degree: e.target.value })}
-                    className={`w-full px-4 py-2.5 bg-slate-950 border ${
-                      errors.degree ? 'border-red-500' : 'border-slate-800'
-                    } rounded-xl text-white text-sm focus:outline-none focus:border-indigo-500 transition`}
-                  >
-                    <option value="">Select your degree...</option>
-                    {DEGREE_OPTIONS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, degree: val })}
+                    placeholder="Select your degree..."
+                    ariaLabel="Degree Program"
+                    options={DEGREE_OPTIONS.map((d) => ({ value: d, label: d }))}
+                  />
                   {errors.degree && <p className="text-[11px] text-red-400">{errors.degree}</p>}
                 </div>
 
@@ -678,17 +671,13 @@ export default function Onboarding() {
                   <label className="text-xs font-medium text-slate-300">
                     Current Academic Standing <span className="text-red-400">*</span>
                   </label>
-                  <select
+                  <CustomSelect
+                    searchable={false}
                     value={formData.currentYear}
-                    onChange={(e) => setFormData({ ...formData, currentYear: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm focus:outline-none focus:border-indigo-500 transition"
-                  >
-                    {CURRENT_YEAR_OPTIONS.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, currentYear: val })}
+                    ariaLabel="Current Academic Standing"
+                    options={CURRENT_YEAR_OPTIONS.map((y) => ({ value: y, label: y }))}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -737,17 +726,13 @@ export default function Onboarding() {
                   <label className="text-xs font-medium text-slate-300">
                     Current Experience Level <span className="text-red-400">*</span>
                   </label>
-                  <select
+                  <CustomSelect
+                    searchable={false}
                     value={formData.experienceLevel}
-                    onChange={(e) => setFormData({ ...formData, experienceLevel: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm focus:outline-none focus:border-indigo-500 transition"
-                  >
-                    {EXPERIENCE_LEVEL_OPTIONS.map((exp) => (
-                      <option key={exp} value={exp}>
-                        {exp}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, experienceLevel: val })}
+                    ariaLabel="Current Experience Level"
+                    options={EXPERIENCE_LEVEL_OPTIONS.map((exp) => ({ value: exp, label: exp }))}
+                  />
                 </div>
 
                 {/* Interested Domains */}
@@ -786,18 +771,19 @@ export default function Onboarding() {
                     Target / Preferred Career Roles <span className="text-red-400">*</span>
                   </label>
                   <div className="flex gap-2">
-                    <select
+                    <CustomSelect
+                      searchable
                       value={selectedRoleInput}
-                      onChange={(e) => setSelectedRoleInput(e.target.value)}
-                      className="flex-1 px-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500 transition"
-                    >
-                      <option value="">Select from canonical career roles...</option>
-                      {careerRoles.map((r) => (
-                        <option key={r.id} value={r.title}>
-                          {r.title} ({r.domain})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSelectedRoleInput}
+                      placeholder="Select from canonical career roles..."
+                      ariaLabel="Select target career role"
+                      className="flex-1"
+                      options={careerRoles.map((r) => ({
+                        value: r.title,
+                        label: r.title,
+                        description: r.domain,
+                      }))}
+                    />
                     <button
                       type="button"
                       onClick={addPreferredRole}
@@ -951,16 +937,18 @@ export default function Onboarding() {
                         className="group flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700/80 text-xs shadow-sm hover:border-indigo-500/50 transition"
                       >
                         <span className="font-medium text-white">{skill.name}</span>
-                        <select
-                          value={skill.proficiencyLevel}
-                          onChange={(e) => handleUpdateSkillProficiency(skill.skillId, e.target.value)}
-                          className="bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-indigo-300 px-1.5 py-0.5 focus:outline-none"
-                        >
-                          <option value="Beginner">Beginner</option>
-                          <option value="Intermediate">Intermediate</option>
-                          <option value="Advanced">Advanced</option>
-                          <option value="Expert">Expert</option>
-                        </select>
+                        <div className="min-w-[115px]">
+                          <CustomSelect
+                            value={skill.proficiencyLevel}
+                            size="xs"
+                            ariaLabel="Skill Proficiency"
+                            onChange={(val) => handleUpdateSkillProficiency(skill.skillId, val)}
+                            options={['Beginner', 'Intermediate', 'Advanced', 'Expert'].map((p) => ({
+                              value: p,
+                              label: p,
+                            }))}
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleRemoveSkill(skill.skillId)}

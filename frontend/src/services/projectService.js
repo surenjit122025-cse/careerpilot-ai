@@ -18,6 +18,14 @@ export const projectService = {
   },
 
   /**
+   * Generates a custom AI capstone blueprint for a specific topic or skill gap
+   */
+  generateCustomBlueprint: async ({ topic, difficulty = 'Intermediate' }) => {
+    const res = await apiClient.post('/projects/blueprint', { topic, difficulty });
+    return res.data?.data;
+  },
+
+  /**
    * Retrieves single project blueprint by ID
    */
   getProjectById: async (projectId) => {

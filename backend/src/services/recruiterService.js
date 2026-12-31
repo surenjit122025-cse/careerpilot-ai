@@ -1,7 +1,12 @@
 import crypto from 'crypto';
 import { query } from '../config/db.js';
+import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { formatJobRow } from './jobService.js';
+import { sendEmail } from './emailService.js';
+import { applicationStatusUpdateEmail, buildInterviewCalendarIcs } from './emailTemplates.js';
+import { notificationService } from './notificationService.js';
+import { broadcastToUser } from './websocketService.js';
 
 function normalizeToken(str) {
   return String(str || '')
@@ -483,7 +488,7 @@ export async function getRecruiterApplications(userId, { job_id, status, search 
 /**
  * 9. Update Application Status (Recruiter shortlists, moves to interview, offers, or rejects)
  */
-export async function updateApplicationStatus(userId, applicationId, { status, notes, interview_date }) {
+export async function updateApplicationStatus(userId, applicationId, { status, notes, interview_date, interview_time, meeting_link }) {
   await getRecruiterContext(userId);
 
   const validStatuses = ['SAVED', 'APPLIED', 'SHORTLISTED', 'ASSESSMENT', 'INTERVIEW', 'REJECTED', 'OFFER'];
@@ -503,7 +508,17 @@ export async function updateApplicationStatus(userId, applicationId, { status, n
   }
 
   const current = appRes.rows[0];
-  const newNotes = notes !== undefined ? notes : current.notes;
+  const cleanLink = typeof meeting_link === 'string' ? meeting_link.trim() : '';
+  const cleanTime = typeof interview_time === 'string' ? interview_time.trim() : '';
+  const scheduleMetaParts = [];
+  if (cleanTime) scheduleMetaParts.push(`Time: ${cleanTime}`);
+  if (cleanLink) scheduleMetaParts.push(`Meeting Link: ${cleanLink}`);
+  const scheduleMetaLine = scheduleMetaParts.length > 0 ? scheduleMetaParts.join(' • ') : '';
+
+  const baseNotes = notes !== undefined ? notes : current.notes;
+  const newNotes = scheduleMetaLine && !(baseNotes || '').includes(cleanLink || cleanTime)
+    ? [baseNotes, scheduleMetaLine].filter(Boolean).join('\n')
+    : baseNotes;
   const newInterviewDate = interview_date !== undefined ? interview_date : current.interview_date;
 
   await query(
@@ -513,12 +528,118 @@ export async function updateApplicationStatus(userId, applicationId, { status, n
     [normStatus, newNotes, newInterviewDate, applicationId]
   );
 
-  return {
+  const updatedApplication = {
     ...current,
     status: normStatus,
     notes: newNotes,
     interview_date: newInterviewDate,
     updated_at: new Date().toISOString(),
+  };
+
+  let studentNotified = { in_app: false, email_sent: false, recipient: null };
+
+  const inviteLocation = cleanLink || current.location;
+  if (current.status !== normStatus || (normStatus === 'INTERVIEW' && (cleanLink || interview_date))) {
+    try {
+      const spRes = await query('SELECT user_id, full_name FROM student_profiles WHERE id = $1', [
+        current.student_profile_id,
+      ]);
+      const studentProfile = spRes.rows[0];
+      if (studentProfile?.user_id) {
+        const studentUserId = studentProfile.user_id;
+        const userRes = await query('SELECT email FROM users WHERE id = $1', [studentUserId]);
+        const accountEmail = userRes.rows[0]?.email?.trim().toLowerCase() || '';
+        const candidateContact = typeof current.contact_email === 'string' ? current.contact_email.trim().toLowerCase() : '';
+        const recipientEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidateContact)
+          ? candidateContact
+          : accountEmail;
+
+        const mappedNotificationType =
+          normStatus === 'INTERVIEW' ? 'INTERVIEW_REMINDER' : 'APPLICATION_DEADLINE';
+        const actionPath = normStatus === 'INTERVIEW' ? '/interviews' : '/applications';
+
+        await notificationService
+          .createNotification(studentUserId, {
+            title: `${current.company_name}: Status updated to ${normStatus}`,
+            message: `Your application for ${current.role_title} at ${current.company_name} was updated by the recruiter to ${normStatus}.`,
+            type: mappedNotificationType,
+            delivery_channel: 'IN_APP',
+            action_url: actionPath,
+            metadata: {
+              application_id: applicationId,
+              company_name: current.company_name,
+              role_title: current.role_title,
+              previous_status: current.status,
+              new_status: normStatus,
+              interview_date: newInterviewDate || null,
+            },
+          })
+          .then(() => {
+            studentNotified.in_app = true;
+          })
+          .catch(() => {});
+
+        try {
+          broadcastToUser(studentUserId, 'application:status_update', updatedApplication);
+        } catch {}
+
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
+          const frontendBaseUrl = (process.env.FRONTEND_URL || config.corsOrigin || 'http://localhost:5173')
+            .split(',')[0]
+            .trim()
+            .replace(/\/+$/, '');
+          const attachments = [];
+          if (normStatus === 'INTERVIEW' && newInterviewDate) {
+            const icsContent = buildInterviewCalendarIcs({
+              companyName: current.company_name,
+              roleTitle: current.role_title,
+              interviewDate: newInterviewDate,
+              location: inviteLocation,
+              notes: newNotes,
+            });
+            if (icsContent) {
+              attachments.push({
+                filename: 'interview-invite.ics',
+                content: icsContent,
+                contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+              });
+            }
+          }
+
+          const emailRes = await sendEmail({
+            to: recipientEmail,
+            subject: `${current.company_name} Application Update (${normStatus}): ${current.role_title} — CareerPilot AI`,
+            html: applicationStatusUpdateEmail({
+              studentName: studentProfile.full_name || recipientEmail.split('@')[0],
+              companyName: current.company_name,
+              roleTitle: current.role_title,
+              previousStatus: current.status,
+              newStatus: normStatus,
+              interviewDate: newInterviewDate,
+              location: current.location,
+              notes: newNotes,
+              actionUrl: `${frontendBaseUrl}/applications`,
+              prepUrl: `${frontendBaseUrl}/interviews`,
+            }),
+            text: `Hi ${studentProfile.full_name || 'Candidate'},\n\nYour application for ${current.role_title} at ${current.company_name} was updated from ${current.status} to ${normStatus}.\n\nView details: ${frontendBaseUrl}${actionPath}`,
+            attachments: attachments.length > 0 ? attachments : undefined,
+          }).catch(() => ({ sent: false }));
+
+          studentNotified.email_sent = Boolean(emailRes?.sent);
+          studentNotified.recipient = recipientEmail;
+        }
+      }
+    } catch (err) {
+      logger.warn('Failed to propagate recruiter status update to student', {
+        applicationId,
+        error: err.message,
+      });
+    }
+  }
+
+  return {
+    ...updatedApplication,
+    student_notified: studentNotified,
   };
 }
 

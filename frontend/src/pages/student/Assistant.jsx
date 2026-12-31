@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Bot,
   User,
@@ -10,22 +10,24 @@ import {
   Target,
   Award,
   Map,
-  CheckCircle2,
-  AlertCircle,
-  HelpCircle,
-  BookOpen,
   ArrowRight,
   Code2,
   FileText,
-  Clock,
   Layers,
   BarChart3,
-  ChevronRight,
-  RefreshCw,
   MessageSquare,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { assistantService } from '../../services/assistantService';
+
+const createTempUserMessage = (text) => ({
+  id: `temp-${Date.now()}`,
+  sender: 'user',
+  message: text,
+  created_at: new Date().toISOString(),
+  metadata: {},
+});
 
 const SUGGESTED_QUESTIONS = [
   {
@@ -74,13 +76,48 @@ export default function Assistant() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [contextData, setContextData] = useState(null);
-  const [showContextDrawer, setShowContextDrawer] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   const messagesEndRef = useRef(null);
 
   // Load context and conversations on mount
   useEffect(() => {
-    loadInitialData();
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const [ctx, convs] = await Promise.all([
+          assistantService.getContextSummary().catch(() => null),
+          assistantService.getConversations().catch(() => []),
+        ]);
+        if (!active) return;
+        setContextData(ctx);
+        setConversations(convs);
+
+        if (convs.length > 0) {
+          const conv = await assistantService.getConversationById(convs[0].id);
+          if (!active) return;
+          setActiveConversationId(convs[0].id);
+          setMessages(conv.messages || []);
+        } else {
+          const newConv = await assistantService.createConversation('Career Advisory Chat');
+          if (!active) return;
+          setConversations([newConv]);
+          setActiveConversationId(newConv.id);
+          setMessages([]);
+        }
+      } catch (err) {
+        if (active) {
+          console.error('Failed to initialize career assistant:', err);
+          toast.error('Could not load career assistant');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Auto-scroll on new message
@@ -88,41 +125,12 @@ export default function Assistant() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, sending]);
 
-  const loadInitialData = async () => {
-    try {
-      setLoading(true);
-      const [ctx, convs] = await Promise.all([
-        assistantService.getContextSummary().catch(() => null),
-        assistantService.getConversations().catch(() => []),
-      ]);
-
-      setContextData(ctx);
-      setConversations(convs);
-
-      if (convs.length > 0) {
-        // Select the most recent conversation
-        await selectConversation(convs[0].id);
-      } else {
-        // Create initial conversation
-        const newConv = await assistantService.createConversation('Career Advisory Chat');
-        setConversations([newConv]);
-        setActiveConversationId(newConv.id);
-        setMessages([]);
-      }
-    } catch (err) {
-      console.error('Failed to initialize career assistant:', err);
-      toast.error('Could not load career assistant');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const selectConversation = async (convId) => {
     try {
       setActiveConversationId(convId);
       const conv = await assistantService.getConversationById(convId);
       setMessages(conv.messages || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load conversation history');
     }
   };
@@ -134,31 +142,37 @@ export default function Assistant() {
       setActiveConversationId(newConv.id);
       setMessages([]);
       toast.success('Started a fresh career conversation');
-    } catch (err) {
+    } catch {
       toast.error('Could not create new chat thread');
     }
   };
 
-  const handleDeleteConversation = async (convId, e) => {
+  const handleDeleteConversation = (convId, e) => {
     e.stopPropagation();
-    if (!window.confirm('Delete this conversation thread?')) return;
+    setConfirmDialog({
+      title: 'Delete Conversation',
+      message: 'Delete this conversation thread? This action cannot be undone.',
+      confirmLabel: 'Delete Thread',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await assistantService.deleteConversation(convId);
+          const updated = conversations.filter((c) => c.id !== convId);
+          setConversations(updated);
 
-    try {
-      await assistantService.deleteConversation(convId);
-      const updated = conversations.filter((c) => c.id !== convId);
-      setConversations(updated);
-
-      if (activeConversationId === convId) {
-        if (updated.length > 0) {
-          selectConversation(updated[0].id);
-        } else {
-          handleNewChat();
+          if (activeConversationId === convId) {
+            if (updated.length > 0) {
+              selectConversation(updated[0].id);
+            } else {
+              handleNewChat();
+            }
+          }
+          toast.success('Conversation thread deleted');
+        } catch {
+          toast.error('Failed to delete conversation');
         }
-      }
-      toast.success('Conversation thread deleted');
-    } catch (err) {
-      toast.error('Failed to delete conversation');
-    }
+      },
+    });
   };
 
   const handleSendMessage = async (customText = null) => {
@@ -166,13 +180,7 @@ export default function Assistant() {
     if (!textToSend || sending) return;
 
     // Optimistic user message addition
-    const tempUserMsg = {
-      id: `temp-${Date.now()}`,
-      sender: 'user',
-      message: textToSend,
-      created_at: new Date().toISOString(),
-      metadata: {},
-    };
+    const tempUserMsg = createTempUserMessage(textToSend);
 
     setMessages((prev) => [...prev, tempUserMsg]);
     setInputText('');
@@ -628,6 +636,15 @@ export default function Assistant() {
           </div>
         </div>
       </main>
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

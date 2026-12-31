@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "start": "node src/server.js",
     "test": "node test-security-pass.js",
+    "test:all": "node run-all-tests.js",
     "test:security": "node test-security-pass.js",
     "dev": "node --watch src/server.js"
   },
@@ -25,6 +27,7 @@
     "mammoth": "^1.13.0",
     "morgan": "^1.12.1",
     "multer": "^2.4.0",
+    "nodemailer": "^11.1.0",
     "pdf-parse": "^2.4.5",
     "pg": "^8.23.1",
     "resend": "^6.39.0",

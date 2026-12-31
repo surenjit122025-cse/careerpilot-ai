@@ -4,12 +4,8 @@ import {
   Map,
   Clock,
   CheckCircle2,
-  Circle,
-  PlayCircle,
-  RotateCcw,
   Sparkles,
   ArrowRight,
-  TrendingUp,
   Target,
   ChevronDown,
   ChevronUp,
@@ -18,7 +14,6 @@ import {
   FolderGit2,
   Award,
   Calendar,
-  AlertCircle,
   RefreshCw,
   Search,
   Sliders,
@@ -27,6 +22,7 @@ import {
 import toast from 'react-hot-toast';
 import { roadmapService } from '../../services/roadmapService';
 import { skillService } from '../../services/skillService';
+import CustomSelect from '../../components/common/CustomSelect';
 
 const DIFFICULTY_COLORS = {
   Beginner: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border-blue-200 dark:border-blue-800',
@@ -51,38 +47,39 @@ export default function Roadmap() {
   const [readinessBoostBanner, setReadinessBoostBanner] = useState(null);
 
   useEffect(() => {
-    fetchInitialData();
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const [roadmapData, careersList] = await Promise.all([
+          roadmapService.getActiveRoadmap(),
+          skillService.getCareersList(),
+        ]);
+        if (!active) return;
+
+        setRoadmap(roadmapData);
+        setCareerRoles(careersList || []);
+        if (roadmapData?.career_role_id) {
+          setSelectedRoleId(roadmapData.career_role_id);
+        }
+
+        if (roadmapData?.items?.length > 0) {
+          const activeItem =
+            roadmapData.items.find((i) => i.status === 'IN_PROGRESS') ||
+            roadmapData.items.find((i) => i.status === 'NOT_STARTED') ||
+            roadmapData.items[0];
+          setExpandedItems({ [activeItem.id]: true });
+        }
+      } catch (err) {
+        if (active) console.error(err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const fetchInitialData = async () => {
-    try {
-      setLoading(true);
-      const [roadmapData, careersList] = await Promise.all([
-        roadmapService.getActiveRoadmap(),
-        skillService.getCareersList(),
-      ]);
-
-      setRoadmap(roadmapData);
-      setCareerRoles(careersList || []);
-      if (roadmapData?.career_role_id) {
-        setSelectedRoleId(roadmapData.career_role_id);
-      }
-
-      // Auto-expand first in-progress or first not-started item
-      if (roadmapData?.items?.length > 0) {
-        const activeItem =
-          roadmapData.items.find((i) => i.status === 'IN_PROGRESS') ||
-          roadmapData.items.find((i) => i.status === 'NOT_STARTED') ||
-          roadmapData.items[0];
-        setExpandedItems({ [activeItem.id]: true });
-      }
-    } catch (err) {
-      console.error('Failed to load roadmap:', err);
-      toast.error('Failed to load learning roadmap');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleGenerateRoadmap = async (roleId = null) => {
     try {
@@ -231,13 +228,17 @@ export default function Roadmap() {
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
-              <Sparkles size={14} />
-              <span>Personalized Learning Roadmap</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
+                {roadmap.title}
+              </h1>
+              {roadmap.ai_engine === 'gemini' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-semibold text-indigo-200">
+                  <Sparkles className="w-3 h-3" />
+                  Gemini Personalized
+                </span>
+              )}
             </div>
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-              {roadmap.title}
-            </h1>
             <p className="text-indigo-200/80 text-sm max-w-2xl">
               Sequenced milestone progression bridging your verified competencies to industry benchmarks for{' '}
               <span className="font-semibold text-white underline decoration-indigo-400">
@@ -250,21 +251,25 @@ export default function Roadmap() {
           {/* Role Switcher & Regenerate Action */}
           <div className="flex flex-wrap items-center gap-3">
             {careerRoles.length > 0 && (
-              <select
-                value={selectedRoleId}
-                onChange={(e) => {
-                  setSelectedRoleId(e.target.value);
-                  handleGenerateRoadmap(e.target.value);
-                }}
+              <CustomSelect
+                variant="glass"
+                icon={Target}
                 disabled={generating}
-                className="bg-white/10 hover:bg-white/15 border border-white/20 text-white text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-400 transition cursor-pointer appearance-none"
-              >
-                {careerRoles.map((role) => (
-                  <option key={role.id} value={role.id} className="bg-gray-900 text-white">
-                    {role.title} ({role.domain})
-                  </option>
-                ))}
-              </select>
+                value={selectedRoleId}
+                onChange={(val) => {
+                  setSelectedRoleId(val);
+                  handleGenerateRoadmap(val);
+                }}
+                placeholder="Select career roadmap"
+                ariaLabel="Select target career roadmap"
+                className="min-w-[240px]"
+                menuClassName="right-0"
+                options={careerRoles.map((role) => ({
+                  value: role.id,
+                  label: role.title,
+                  description: role.domain,
+                }))}
+              />
             )}
 
             <button

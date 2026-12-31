@@ -1,38 +1,35 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Briefcase,
-  Building2,
   Calendar,
   Clock,
-  CheckCircle2,
   AlertCircle,
   Plus,
   Search,
   Filter,
   ArrowUpDown,
-  MoreVertical,
   Edit2,
   Trash2,
   ExternalLink,
-  ChevronRight,
   TrendingUp,
-  Sparkles,
   Trophy,
   X,
   FileText,
-  MapPin,
-  DollarSign,
-  User,
-  Mail,
   LayoutGrid,
   List,
   Flame,
   Zap,
-  Info
+  Download,
+  Scale
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { applicationService } from '../../services/applicationService';
+import { useWebSocket } from '../../context/WebSocketContext';
+import CustomSelect from '../../components/common/CustomSelect';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
+import OfferCalculatorModal from '../../components/applications/OfferCalculatorModal';
+import { exportApplicationsCsv } from '../../utils/exportUtils';
 
 const COLUMNS = [
   {
@@ -86,6 +83,7 @@ const COLUMNS = [
 ];
 
 export default function Applications() {
+  const { subscribe } = useWebSocket();
   const [applications, setApplications] = useState([]);
   const [statistics, setStatistics] = useState({
     total_tracked: 0,
@@ -107,9 +105,11 @@ export default function Applications() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingApplication, setEditingApplication] = useState(null);
   const [viewingApplication, setViewingApplication] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [offerCalcOpen, setOfferCalcOpen] = useState(false);
 
   // Form State for Create/Edit
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => ({
     company_name: '',
     role_title: '',
     location: '',
@@ -122,9 +122,9 @@ export default function Applications() {
     job_url: '',
     contact_person: '',
     contact_email: '',
-  });
+  }));
 
-  const fetchApplications = async () => {
+  const fetchApplications = useCallback(async () => {
     try {
       setLoading(true);
       const filters = {
@@ -143,11 +143,46 @@ export default function Applications() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm, statusFilter, sortBy]);
 
   useEffect(() => {
-    fetchApplications();
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const result = await applicationService.getApplications({
+          search: searchTerm,
+          status: statusFilter,
+          sort: sortBy,
+        });
+        if (!active) return;
+        setApplications(result.applications || []);
+        if (result.statistics) {
+          setStatistics(result.statistics);
+        }
+      } catch (err) {
+        if (active) {
+          console.error('Failed to fetch applications', err);
+          toast.error('Unable to fetch job applications');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [searchTerm, statusFilter, sortBy]);
+
+  useEffect(() => {
+    const unsub = subscribe('application:status_update', (updated) => {
+      if (updated?.company_name && updated?.status) {
+        toast.success(`${updated.company_name}: Status updated to ${updated.status}`);
+      }
+      fetchApplications();
+    });
+    return () => unsub();
+  }, [subscribe, fetchApplications]);
 
   const openCreateModal = (defaultStatus = 'APPLIED') => {
     setFormData({
@@ -232,22 +267,27 @@ export default function Applications() {
     }
   };
 
-  const handleDelete = async (appId, companyName, e) => {
+  const handleDelete = (appId, companyName, e) => {
     if (e) e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to remove the application for ${companyName}?`)) {
-      return;
-    }
-    try {
-      await applicationService.deleteApplication(appId);
-      toast.success(`Deleted application for ${companyName}`);
-      if (viewingApplication && viewingApplication.id === appId) {
-        setViewingApplication(null);
-      }
-      fetchApplications();
-    } catch (err) {
-      console.error('Delete application error', err);
-      toast.error('Failed to delete application');
-    }
+    setConfirmDialog({
+      title: 'Remove Application',
+      message: `Are you sure you want to remove the application for ${companyName}?`,
+      confirmLabel: 'Remove',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await applicationService.deleteApplication(appId);
+          toast.success(`Deleted application for ${companyName}`);
+          if (viewingApplication && viewingApplication.id === appId) {
+            setViewingApplication(null);
+          }
+          fetchApplications();
+        } catch (err) {
+          console.error('Delete application error', err);
+          toast.error('Failed to delete application');
+        }
+      },
+    });
   };
 
   // Group applications by status for Kanban columns
@@ -284,11 +324,7 @@ export default function Applications() {
       {/* 1. Header Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-950 p-8 text-white shadow-xl">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="max-w-2xl space-y-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/20 px-3.5 py-1 text-xs font-semibold text-indigo-200 backdrop-blur-md">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
-              SaaS Application Pipeline & Tracking
-            </div>
+          <div className="max-w-2xl space-y-2.5">
             <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl text-white">
               Job Application Tracker
             </h1>
@@ -297,7 +333,30 @@ export default function Applications() {
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex flex-wrap shrink-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setOfferCalcOpen(true)}
+              className="inline-flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/15 hover:bg-emerald-500/25 px-4 py-3 text-xs sm:text-sm font-semibold text-emerald-200 backdrop-blur-md transition cursor-pointer"
+            >
+              <Scale className="h-4 w-4" />
+              <span>CTC / Offer Calc</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (applications.length === 0) {
+                  toast.error('No applications to export yet.');
+                  return;
+                }
+                exportApplicationsCsv(applications);
+                toast.success(`Exported ${applications.length} applications to CSV`);
+              }}
+              className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 px-4 py-3 text-xs sm:text-sm font-semibold text-white backdrop-blur-md transition cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              <span>Export CSV</span>
+            </button>
             <button
               onClick={() => openCreateModal('APPLIED')}
               className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/30 hover:bg-indigo-500 hover:shadow-indigo-500/40 transition-all active:scale-95"
@@ -406,32 +465,42 @@ export default function Applications() {
           </div>
 
           {/* Status Filter */}
-          <select
+          <CustomSelect
+            size="sm"
+            icon={Filter}
+            searchable={false}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            <option value="all">All Statuses ({applications.length})</option>
-            {COLUMNS.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.title} ({statistics.status_counts[c.id] || 0})
-              </option>
-            ))}
-          </select>
+            onChange={setStatusFilter}
+            ariaLabel="Filter applications by status"
+            className="min-w-[175px]"
+            options={[
+              { value: 'all', label: 'All Statuses', badge: applications.length },
+              ...COLUMNS.map((c) => ({
+                value: c.id,
+                label: c.title,
+                badge: statistics.status_counts[c.id] || 0,
+              })),
+            ]}
+          />
 
           {/* Sorting */}
-          <select
+          <CustomSelect
+            size="sm"
+            icon={ArrowUpDown}
+            searchable={false}
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            <option value="recent">Sort: Recently Updated</option>
-            <option value="applied_desc">Sort: Applied Date (Newest)</option>
-            <option value="applied_asc">Sort: Applied Date (Oldest)</option>
-            <option value="deadline_asc">Sort: Nearest Deadline</option>
-            <option value="interview_asc">Sort: Upcoming Interview</option>
-            <option value="company_asc">Sort: Company Name (A-Z)</option>
-          </select>
+            onChange={setSortBy}
+            ariaLabel="Sort applications"
+            className="min-w-[215px]"
+            options={[
+              { value: 'recent', label: 'Sort: Recently Updated' },
+              { value: 'applied_desc', label: 'Sort: Applied Date (Newest)' },
+              { value: 'applied_asc', label: 'Sort: Applied Date (Oldest)' },
+              { value: 'deadline_asc', label: 'Sort: Nearest Deadline' },
+              { value: 'interview_asc', label: 'Sort: Upcoming Interview' },
+              { value: 'company_asc', label: 'Sort: Company Name (A-Z)' },
+            ]}
+          />
         </div>
 
         {/* View Switcher (Kanban vs Table) */}
@@ -590,18 +659,15 @@ export default function Applications() {
                             <span className="text-[10px] uppercase font-semibold text-slate-400">
                               Status:
                             </span>
-                            <select
-                              value={app.status}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => handleStatusChange(app.id, e.target.value, e)}
-                              className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                            >
-                              {COLUMNS.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.title}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="min-w-[120px]" onClick={(e) => e.stopPropagation()}>
+                              <CustomSelect
+                                value={app.status}
+                                size="xs"
+                                ariaLabel="Application Status"
+                                onChange={(val) => handleStatusChange(app.id, val)}
+                                options={COLUMNS.map((c) => ({ value: c.id, label: c.title }))}
+                              />
+                            </div>
                           </div>
                         </div>
                       </motion.div>
@@ -1036,6 +1102,21 @@ export default function Applications() {
           </div>
         )}
       </AnimatePresence>
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
+
+      <OfferCalculatorModal
+        isOpen={offerCalcOpen}
+        onClose={() => setOfferCalcOpen(false)}
+        initialOffers={applications.filter((a) => a.status === 'OFFER')}
+      />
     </div>
   );
 }

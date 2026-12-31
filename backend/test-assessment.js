@@ -1,6 +1,7 @@
 process.env.NODE_ENV = 'test';
 import http from 'http';
 import app from './src/app.js';
+import { SEED_SKILLS } from './src/config/seedData.js';
 
 let passedCount = 0;
 let totalCount = 0;
@@ -79,8 +80,20 @@ async function runTests() {
     assert(profileRes.statusCode === 200, 'Student profile fetched');
     const initialReadiness = profileRes.data.data.career_readiness_score || 0;
 
+    // Add a skill first to ensure student_skills join returns skill_name & proficiency_level cleanly
+    const pythonSeed = SEED_SKILLS.find((s) => s.name === 'Python');
+    if (pythonSeed) {
+      const addSkRes = await makeRequest(
+        'POST',
+        '/api/profile/skills',
+        { skillId: pythonSeed.id, proficiencyLevel: 'Advanced' },
+        { authorization: `Bearer ${studentToken}` }
+      );
+      assert(addSkRes.statusCode === 201, 'Added initial Python skill before loading assessments');
+    }
+
     // --- Step 2: Available Assessments Catalog ---
-    console.log('\n--- Step 2: Verify Available Assessments (9 Target Skills) ---');
+    console.log('\n--- Step 2: Verify Available Assessments (15 Target Skills) ---');
     const availableRes = await makeRequest('GET', '/api/assessment/available', null, {
       authorization: `Bearer ${studentToken}`,
     });
@@ -88,23 +101,34 @@ async function runTests() {
     assert(availableRes.data.success === true, 'Response format is standard success');
     const assessments = availableRes.data.data.assessments;
     assert(Array.isArray(assessments), 'Assessments list is an array');
+    const pythonCatalogItem = assessments.find((a) => a.skill_name === 'Python');
+    assert(
+      pythonCatalogItem && pythonCatalogItem.current_proficiency === 'Advanced',
+      'Assessments catalog reads student_skills skill_name and proficiency_level cleanly'
+    );
 
     const expectedSkills = [
       'Python',
       'SQL',
       'JavaScript',
+      'TypeScript',
+      'Java',
       'React',
+      'Node.js',
       'Machine Learning',
       'Statistics',
       'DBMS',
       'DSA',
       'Git',
+      'Docker',
+      'AWS',
+      'System Design & Architecture',
     ];
 
     for (const expSkill of expectedSkills) {
       const match = assessments.find((a) => a.skill_name.toLowerCase() === expSkill.toLowerCase());
       assert(!!match, `Found target assessment skill: ${expSkill}`);
-      assert(match.total_questions === 5, `${expSkill} has 5 target questions`);
+      assert(match.total_questions === 25, `${expSkill} has 25 target questions`);
     }
 
     // --- Step 3: Start Python Assessment & Integrity Check ---
@@ -132,116 +156,49 @@ async function runTests() {
 
     const assessmentId = startData.assessment_id;
 
-    // --- Step 4: Adaptive Progression Test (Easy -> Medium -> Hard) ---
-    console.log('\n--- Step 4: Adaptive Step-Up: Easy Answer Correct -> Steps to Medium ---');
-    const submit1 = await makeRequest('POST', '/api/assessment/submit', {
-      assessment_id: assessmentId,
-      question_id: q1.id,
-      user_answer: q1.options[0], // Submit first option
-      time_spent_seconds: 15,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(submit1.statusCode === 200, 'Answer 1 submitted');
-    assert(submit1.data.data.points_earned !== undefined, 'Points earned returned');
-    assert(!!submit1.data.data.explanation, 'Explanation revealed after submission');
+    // --- Step 4: Adaptive Progression Test across all 25 Questions ---
+    console.log('\n--- Step 4: Complete 25-Question Adaptive Session ---');
+    const seenQuestionIds = new Set([q1.id]);
+    let currentQuestion = q1;
 
-    // Get Next Question -> Should adapt
-    const next1 = await makeRequest('POST', '/api/assessment/next', {
-      assessment_id: assessmentId,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(next1.statusCode === 200, 'Next question 2 retrieved');
-    assert(next1.data.data.complete === false, 'Assessment is not complete yet');
-    assert(next1.data.data.question_number === 2, 'Question number is 2');
-    const q2 = next1.data.data.question;
+    for (let qNum = 1; qNum <= 25; qNum++) {
+      const submitRes = await makeRequest('POST', '/api/assessment/submit', {
+        assessment_id: assessmentId,
+        question_id: currentQuestion.id,
+        user_answer: currentQuestion.options[0],
+        time_spent_seconds: 15,
+      }, {
+        authorization: `Bearer ${studentToken}`,
+      });
+      assert(submitRes.statusCode === 200, `Answer ${qNum}/25 submitted`);
+      if (qNum === 1) {
+        assert(submitRes.data.data.points_earned !== undefined, 'Points earned returned');
+        assert(!!submitRes.data.data.explanation, 'Explanation revealed after submission');
+      }
 
-    // Answer Question 2 (simulate answer submission)
-    const submit2 = await makeRequest('POST', '/api/assessment/submit', {
-      assessment_id: assessmentId,
-      question_id: q2.id,
-      user_answer: q2.options[0],
-      time_spent_seconds: 20,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(submit2.statusCode === 200, 'Answer 2 submitted');
+      const nextRes = await makeRequest('POST', '/api/assessment/next', {
+        assessment_id: assessmentId,
+      }, {
+        authorization: `Bearer ${studentToken}`,
+      });
+      assert(nextRes.statusCode === 200, `Next call after question ${qNum} succeeded`);
 
-    // Get Question 3
-    const next2 = await makeRequest('POST', '/api/assessment/next', {
-      assessment_id: assessmentId,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(next2.statusCode === 200, 'Next question 3 retrieved');
-    const q3 = next2.data.data.question;
-
-    // Answer Question 3
-    const submit3 = await makeRequest('POST', '/api/assessment/submit', {
-      assessment_id: assessmentId,
-      question_id: q3.id,
-      user_answer: q3.options[0],
-      time_spent_seconds: 25,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(submit3.statusCode === 200, 'Answer 3 submitted');
-
-    // Get Question 4
-    const next3 = await makeRequest('POST', '/api/assessment/next', {
-      assessment_id: assessmentId,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(next3.statusCode === 200, 'Next question 4 retrieved');
-    const q4 = next3.data.data.question;
-
-    // Answer Question 4
-    const submit4 = await makeRequest('POST', '/api/assessment/submit', {
-      assessment_id: assessmentId,
-      question_id: q4.id,
-      user_answer: q4.options[0],
-      time_spent_seconds: 18,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(submit4.statusCode === 200, 'Answer 4 submitted');
-
-    // Get Question 5
-    const next4 = await makeRequest('POST', '/api/assessment/next', {
-      assessment_id: assessmentId,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(next4.statusCode === 200, 'Next question 5 retrieved');
-    const q5 = next4.data.data.question;
-
-    // Answer Question 5
-    const submit5 = await makeRequest('POST', '/api/assessment/submit', {
-      assessment_id: assessmentId,
-      question_id: q5.id,
-      user_answer: q5.options[0],
-      time_spent_seconds: 22,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(submit5.statusCode === 200, 'Answer 5 submitted');
-
-    // Next request should now signal completion!
-    const next5 = await makeRequest('POST', '/api/assessment/next', {
-      assessment_id: assessmentId,
-    }, {
-      authorization: `Bearer ${studentToken}`,
-    });
-    assert(next5.statusCode === 200, 'Check completion call succeeded');
-    assert(next5.data.data.complete === true, 'Assessment signaled complete after 5 questions');
+      if (qNum < 25) {
+        assert(nextRes.data.data.complete === false, `Assessment continues at question ${qNum + 1}`);
+        assert(nextRes.data.data.question_number === qNum + 1, `Question number is ${qNum + 1}`);
+        currentQuestion = nextRes.data.data.question;
+        assert(!seenQuestionIds.has(currentQuestion.id), `Question ${qNum + 1} (${currentQuestion.id}) is unique`);
+        seenQuestionIds.add(currentQuestion.id);
+      } else {
+        assert(nextRes.data.data.complete === true, 'Assessment signaled complete after 25 questions');
+      }
+    }
 
     // --- Step 5: Complete Assessment & Profile Verification Sync ---
     console.log('\n--- Step 5: Complete Assessment, Award Proficiency & Sync Profile ---');
     const completeRes = await makeRequest('POST', '/api/assessment/complete', {
       assessment_id: assessmentId,
-      time_taken_seconds: 100,
+      time_taken_seconds: 375,
     }, {
       authorization: `Bearer ${studentToken}`,
     });
@@ -249,7 +206,7 @@ async function runTests() {
     const summary = completeRes.data.data;
     assert(summary.assessment_id === assessmentId, 'Matching assessment ID');
     assert(summary.skill_name === 'Python', 'Matching skill name');
-    assert(summary.total_questions === 5, 'Total questions is 5');
+    assert(summary.total_questions === 25, 'Total questions is 25');
     assert(typeof summary.score_percentage === 'number', 'Score percentage computed');
     assert(summary.proficiency_awarded !== undefined, 'Proficiency level awarded');
 
@@ -265,9 +222,9 @@ async function runTests() {
       assert(pySkill.proficiencyLevel === summary.proficiency_awarded, 'Skill proficiency matches awarded level');
     }
 
-    // --- Step 6: Test Assessment for Multiple Question Types & Skills ---
-    console.log('\n--- Step 6: Test Assessment on SQL, DSA, Machine Learning, and Git ---');
-    for (const testSkill of ['SQL', 'DSA', 'Machine Learning', 'Git']) {
+    // --- Step 6: Test Assessment for Existing & Newly Added Subjects ---
+    console.log('\n--- Step 6: Test Assessment on Existing & Expanded Subjects ---');
+    for (const testSkill of ['SQL', 'DSA', 'Machine Learning', 'Git', 'TypeScript', 'Java', 'Node.js', 'Docker', 'AWS', 'System Design & Architecture']) {
       const sRes = await makeRequest('POST', '/api/assessment/start', {
         skill_name: testSkill,
       }, {
@@ -275,6 +232,7 @@ async function runTests() {
       });
       assert(sRes.statusCode === 200, `Started assessment for ${testSkill}`);
       assert(sRes.data.data.skill_name.toLowerCase() === testSkill.toLowerCase(), `Skill name matches for ${testSkill}`);
+      assert(sRes.data.data.total_target_questions === 25, `Total target questions is 25 for ${testSkill}`);
     }
 
     // --- Step 7: Assessment History Audit Trail ---

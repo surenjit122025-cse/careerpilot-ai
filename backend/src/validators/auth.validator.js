@@ -66,3 +66,31 @@ export const resetPasswordSchema = Joi.object({
       'any.required': 'New password is required',
     }),
 });
+
+export const sendOtpSchema = Joi.object({
+  email: Joi.string().email().lowercase().trim().required().messages({
+    'string.email': 'Please provide a valid email address',
+    'any.required': 'Email is required',
+  }),
+  purpose: Joi.string().valid('LOGIN', 'VERIFY_EMAIL').default('LOGIN').messages({
+    'any.only': "OTP purpose must be 'LOGIN' or 'VERIFY_EMAIL'",
+  }),
+});
+
+export const verifyOtpSchema = Joi.object({
+  email: Joi.string().email().lowercase().trim().required().messages({
+    'string.email': 'Please provide a valid email address',
+    'any.required': 'Email is required',
+  }),
+  otp: Joi.string()
+    .trim()
+    .pattern(/^\d{6}$/)
+    .required()
+    .messages({
+      'string.pattern.base': 'OTP must be a valid 6-digit code',
+      'any.required': 'Verification code is required',
+    }),
+  purpose: Joi.string().valid('LOGIN', 'VERIFY_EMAIL').default('LOGIN').messages({
+    'any.only': "OTP purpose must be 'LOGIN' or 'VERIFY_EMAIL'",
+  }),
+});

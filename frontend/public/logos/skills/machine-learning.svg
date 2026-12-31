@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Machine Learning</title>
+  <linearGradient id="ml-bg" x1="12" y1="12" x2="116" y2="116" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#6366F1"/>
+    <stop offset="0.55" stop-color="#7C3AED"/>
+    <stop offset="1" stop-color="#EC4899"/>
+  </linearGradient>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#ml-bg)"/>
+  <g stroke="#FFFFFF" stroke-width="4.2" stroke-opacity="0.72" stroke-linecap="round">
+    <line x1="34" y1="40" x2="64" y2="30"/>
+    <line x1="34" y1="40" x2="64" y2="64"/>
+    <line x1="34" y1="64" x2="64" y2="30"/>
+    <line x1="34" y1="64" x2="64" y2="64"/>
+    <line x1="34" y1="64" x2="64" y2="98"/>
+    <line x1="34" y1="88" x2="64" y2="64"/>
+    <line x1="34" y1="88" x2="64" y2="98"/>
+    <line x1="64" y1="30" x2="94" y2="48"/>
+    <line x1="64" y1="64" x2="94" y2="48"/>
+    <line x1="64" y1="64" x2="94" y2="80"/>
+    <line x1="64" y1="98" x2="94" y2="80"/>
+  </g>
+  <circle cx="34" cy="40" r="8" fill="#E0E7FF"/>
+  <circle cx="34" cy="64" r="8" fill="#E0E7FF"/>
+  <circle cx="34" cy="88" r="8" fill="#E0E7FF"/>
+  <circle cx="64" cy="30" r="8.5" fill="#FFFFFF"/>
+  <circle cx="64" cy="64" r="8.5" fill="#FFFFFF"/>
+  <circle cx="64" cy="98" r="8.5" fill="#FFFFFF"/>
+  <circle cx="94" cy="48" r="9.5" fill="#FDE047"/>
+  <circle cx="94" cy="80" r="9.5" fill="#FDE047"/>
+</svg>

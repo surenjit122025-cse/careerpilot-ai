@@ -11,6 +11,7 @@ import {
 } from '../config/seedData.js';
 import { getStudentFullContext } from './careerRecommendationService.js';
 import { resolveTargetCareerRole, computeSkillGaps } from './skillGapService.js';
+import { isGeminiConfigured, generateGeminiJson } from './geminiService.js';
 
 function normalizeToken(str) {
   return (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -271,6 +272,55 @@ export async function generatePersonalizedRoadmap(userId, requestedRoleId = null
     });
   }
 
+  let personalizationEngine = 'deterministic';
+  if (isGeminiConfigured() && roadmapItems.length > 0) {
+    try {
+      const geminiPlan = await generateGeminiJson({
+        systemPrompt:
+          'You are an engineering career mentor. Personalize learning roadmap milestones for the student based on their current skills and target role. Return JSON with key "phases" as an array of objects: { skill_name (exact match), why_now (1-2 crisp tailored sentences connecting to their existing skills), practice_task (1 concrete hands-on coding/architecture exercise), mini_project_title (short crisp project title) }.',
+        userPrompt: JSON.stringify({
+          target_role: targetRole.title,
+          experience_level: profile.experience_level || 'Intermediate',
+          existing_skills: candidateSkills.map((c) => c.name).slice(0, 15),
+          target_phases: roadmapItems.slice(0, 6).map((item) => ({
+            skill_name: item.skill_name,
+            difficulty: item.difficulty,
+            current_practice: item.practice_task,
+          })),
+        }),
+        maxOutputTokens: 1100,
+      });
+
+      const phaseList = Array.isArray(geminiPlan?.phases) ? geminiPlan.phases : [];
+      if (phaseList.length > 0) {
+        const bySkill = new Map(
+          phaseList.map((p) => [normalizeToken(p.skill_name), p])
+        );
+        for (const item of roadmapItems) {
+          const match = bySkill.get(normalizeToken(item.skill_name));
+          if (!match) continue;
+          if (typeof match.why_now === 'string' && match.why_now.trim()) {
+            item.description = match.why_now.trim();
+          }
+          if (typeof match.practice_task === 'string' && match.practice_task.trim()) {
+            item.practice_task = match.practice_task.trim();
+          }
+          if (typeof match.mini_project_title === 'string' && match.mini_project_title.trim() && item.project) {
+            item.project = {
+              ...item.project,
+              title: match.mini_project_title.trim(),
+            };
+          }
+        }
+        personalizationEngine = 'gemini';
+      }
+    } catch (err) {
+      logger.warn('Roadmap Gemini enrichment skipped, using deterministic blueprints', {
+        error: err?.message,
+      });
+    }
+  }
+
   // Archive any existing active roadmaps for this student profile
   await query(
     `UPDATE learning_roadmaps 
@@ -359,6 +409,7 @@ export async function generatePersonalizedRoadmap(userId, requestedRoleId = null
 
   return {
     ...createdRoadmap,
+    ai_engine: personalizationEngine,
     items: createdItems,
     completion_time_estimates: {
       casual_pace_10h_per_week_weeks: Math.ceil(totalEstimatedHours / 10),

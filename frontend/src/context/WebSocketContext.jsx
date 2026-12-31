@@ -4,8 +4,30 @@ import { useAuth } from './AuthContext';
 
 const WebSocketContext = createContext(null);
 
+function resolveWebSocketUrl(token) {
+  const explicitWsUrl = import.meta.env.VITE_WS_URL;
+  const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${window.location.hostname}:5000/api`;
+
+  let wsBase;
+  if (explicitWsUrl) {
+    wsBase = explicitWsUrl.replace(/\/+$/, '');
+  } else {
+    try {
+      const parsed = new URL(apiBase, window.location.origin);
+      const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      const basePath = parsed.pathname.replace(/\/api\/?$/, '');
+      wsBase = `${wsProtocol}//${parsed.host}${basePath}/ws`;
+    } catch {
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsBase = `${wsProtocol}//${window.location.hostname}:5000/ws`;
+    }
+  }
+
+  return token ? `${wsBase}?token=${encodeURIComponent(token)}` : wsBase;
+}
+
 export function WebSocketProvider({ children }) {
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const [connected, setConnected] = useState(false);
   const [unreadCount, setUnreadCount] = useState(null);
   const [liveApplicants, setLiveApplicants] = useState([]);
@@ -43,13 +65,9 @@ export function WebSocketProvider({ children }) {
         return;
       }
 
-      const token = localStorage.getItem('cp_access_token') || localStorage.getItem('accessToken') || '';
-      const role = user?.role || 'STUDENT';
-      
-      // Determine protocol and port
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      // In development backend runs on port 5000
-      const wsUrl = `${protocol}//${window.location.hostname}:5000/ws?token=${encodeURIComponent(token)}&role=${encodeURIComponent(role)}`;
+      const token = accessToken || localStorage.getItem('careerpilot_token') || '';
+      const role = user?.role || '';
+      const wsUrl = resolveWebSocketUrl(token);
 
       try {
         const ws = new WebSocket(wsUrl);
@@ -149,7 +167,7 @@ export function WebSocketProvider({ children }) {
         socketRef.current = null;
       }
     };
-  }, [user]);
+  }, [user, accessToken]);
 
   return (
     <WebSocketContext.Provider
@@ -167,6 +185,7 @@ export function WebSocketProvider({ children }) {
   );
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function useWebSocket() {
   const ctx = useContext(WebSocketContext);
   if (!ctx) {

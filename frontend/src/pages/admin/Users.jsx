@@ -1,8 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Users,
   Search,
-  Filter,
   ShieldCheck,
   ShieldAlert,
   Trash2,
@@ -10,12 +9,10 @@ import {
   XCircle,
   Building2,
   Mail,
-  UserCheck,
-  UserX,
-  RefreshCw,
-  MoreVertical,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import CustomSelect from '../../components/common/CustomSelect';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { adminService } from '../../services/adminService';
 
 export default function UsersPage() {
@@ -28,16 +25,9 @@ export default function UsersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
-  useEffect(() => {
-    if (activeTab === 'users') {
-      loadUsers();
-    } else {
-      loadRecruiters();
-    }
-  }, [activeTab, roleFilter, statusFilter]);
-
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getUsers({
@@ -46,26 +36,55 @@ export default function UsersPage() {
         status: statusFilter,
       });
       setUsers(res.users || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load users');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm, roleFilter, statusFilter]);
 
-  const loadRecruiters = async () => {
+  const loadRecruiters = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getRecruiters({
         search: searchTerm,
       });
       setRecruiters(res.recruiters || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load recruiters');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        if (activeTab === 'users') {
+          const res = await adminService.getUsers({
+            search: searchTerm,
+            role: roleFilter,
+            status: statusFilter,
+          });
+          if (active) setUsers(res.users || []);
+        } else {
+          const res = await adminService.getRecruiters({
+            search: searchTerm,
+          });
+          if (active) setRecruiters(res.recruiters || []);
+        }
+      } catch {
+        if (active) toast.error(activeTab === 'users' ? 'Failed to load users' : 'Failed to load recruiters');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, roleFilter, statusFilter, searchTerm]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -79,7 +98,7 @@ export default function UsersPage() {
       await adminService.updateUser(user.id, { is_active: newStatus });
       toast.success(`User account ${newStatus ? 'activated' : 'suspended'}`);
       setUsers(users.map((u) => (u.id === user.id ? { ...u, is_active: newStatus } : u)));
-    } catch (err) {
+    } catch {
       toast.error('Failed to update user status');
     }
   };
@@ -89,22 +108,27 @@ export default function UsersPage() {
       await adminService.updateUser(userId, { role: newRole });
       toast.success(`User role changed to ${newRole}`);
       setUsers(users.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
-    } catch (err) {
+    } catch {
       toast.error('Failed to change user role');
     }
   };
 
-  const handleDeleteUser = async (userId) => {
-    if (!window.confirm('Are you sure you want to delete this user? All associated profiles, applications, and roadmaps will be permanently removed.')) {
-      return;
-    }
-    try {
-      await adminService.deleteUser(userId);
-      toast.success('User account deleted');
-      setUsers(users.filter((u) => u.id !== userId));
-    } catch (err) {
-      toast.error('Failed to delete user');
-    }
+  const handleDeleteUser = (userId) => {
+    setConfirmDialog({
+      title: 'Delete User Account',
+      message: 'Are you sure you want to delete this user? All associated profiles, applications, and roadmaps will be permanently removed.',
+      confirmLabel: 'Delete User',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.deleteUser(userId);
+          toast.success('User account deleted');
+          setUsers(users.filter((u) => u.id !== userId));
+        } catch {
+          toast.error('Failed to delete user');
+        }
+      },
+    });
   };
 
   const handleVerifyRecruiter = async (recruiterId, currentStatus) => {
@@ -117,7 +141,7 @@ export default function UsersPage() {
           r.id === recruiterId ? { ...r, is_verified: newStatus, verification_status: newStatus ? 'verified' : 'pending' } : r
         )
       );
-    } catch (err) {
+    } catch {
       toast.error('Failed to update recruiter verification');
     }
   };
@@ -176,26 +200,34 @@ export default function UsersPage() {
 
         {activeTab === 'users' && (
           <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-            >
-              <option value="all">All Roles</option>
-              <option value="STUDENT">Students</option>
-              <option value="RECRUITER">Recruiters</option>
-              <option value="ADMIN">Admins</option>
-            </select>
+            <div className="min-w-[130px]">
+              <CustomSelect
+                value={roleFilter}
+                size="xs"
+                ariaLabel="Filter by role"
+                onChange={(val) => setRoleFilter(val)}
+                options={[
+                  { value: 'all', label: 'All Roles' },
+                  { value: 'STUDENT', label: 'Students' },
+                  { value: 'RECRUITER', label: 'Recruiters' },
+                  { value: 'ADMIN', label: 'Admins' },
+                ]}
+              />
+            </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
-            </select>
+            <div className="min-w-[135px]">
+              <CustomSelect
+                value={statusFilter}
+                size="xs"
+                ariaLabel="Filter by status"
+                onChange={(val) => setStatusFilter(val)}
+                options={[
+                  { value: 'all', label: 'All Statuses' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'suspended', label: 'Suspended' },
+                ]}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -234,21 +266,19 @@ export default function UsersPage() {
                     </td>
 
                     <td className="p-4">
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleChangeRole(u.id, e.target.value)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase border bg-slate-900 ${
-                          u.role === 'ADMIN'
-                            ? 'text-rose-400 border-rose-500/30'
-                            : u.role === 'RECRUITER'
-                            ? 'text-indigo-400 border-indigo-500/30'
-                            : 'text-emerald-400 border-emerald-500/30'
-                        }`}
-                      >
-                        <option value="STUDENT">STUDENT</option>
-                        <option value="RECRUITER">RECRUITER</option>
-                        <option value="ADMIN">ADMIN</option>
-                      </select>
+                      <div className="min-w-[120px]">
+                        <CustomSelect
+                          value={u.role}
+                          size="xs"
+                          ariaLabel="User Role"
+                          onChange={(val) => handleChangeRole(u.id, val)}
+                          options={[
+                            { value: 'STUDENT', label: 'STUDENT' },
+                            { value: 'RECRUITER', label: 'RECRUITER' },
+                            { value: 'ADMIN', label: 'ADMIN' },
+                          ]}
+                        />
+                      </div>
                     </td>
 
                     <td className="p-4">
@@ -378,6 +408,15 @@ export default function UsersPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

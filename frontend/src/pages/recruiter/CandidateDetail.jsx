@@ -1,11 +1,10 @@
-import { useState, useEffect } from 'react';
-import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   User,
   Briefcase,
   GraduationCap,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   Award,
@@ -18,16 +17,14 @@ import {
   ShieldCheck,
   Send,
   MessageSquare,
-  ChevronRight,
-  TrendingUp,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { recruiterService } from '../../services/recruiterService';
+import CustomSelect from '../../components/common/CustomSelect';
 
 export default function CandidateDetail() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
 
   const [candidateData, setCandidateData] = useState(null);
   const [jobs, setJobs] = useState([]);
@@ -39,35 +36,15 @@ export default function CandidateDetail() {
   const [appStatus, setAppStatus] = useState('SHORTLISTED');
   const [notes, setNotes] = useState('');
   const [interviewDate, setInterviewDate] = useState('');
+  const [interviewTime, setInterviewTime] = useState('15:00 IST');
+  const [meetingLink, setMeetingLink] = useState('');
 
-  useEffect(() => {
-    loadJobs();
-  }, []);
-
-  useEffect(() => {
-    loadCandidate();
-  }, [id, selectedJobId]);
-
-  const loadJobs = async () => {
-    try {
-      const data = await recruiterService.getJobs({ status: 'all' });
-      setJobs(data);
-      if (!selectedJobId && data.length > 0) {
-        const first = data.find((j) => j.status === 'OPEN') || data[0];
-        setSelectedJobId(first.id);
-      }
-    } catch (err) {
-      console.error('Failed to load recruiter jobs:', err);
-    }
-  };
-
-  const loadCandidate = async () => {
+  const loadCandidate = useCallback(async () => {
     try {
       setLoading(true);
       const data = await recruiterService.getCandidateDetails(id, selectedJobId || undefined);
       setCandidateData(data);
 
-      // If candidate has an existing application for this job, pre-populate status
       const existingApp = (data.applications || []).find((a) => a.job_id === selectedJobId);
       if (existingApp) {
         setAppStatus(existingApp.status);
@@ -80,7 +57,56 @@ export default function CandidateDetail() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id, selectedJobId]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data = await recruiterService.getJobs({ status: 'all' });
+        if (!active) return;
+        setJobs(data);
+        if (!selectedJobId && data.length > 0) {
+          const first = data.find((j) => j.status === 'OPEN') || data[0];
+          setSelectedJobId(first.id);
+        }
+      } catch (err) {
+        console.error('Failed to load recruiter jobs:', err);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedJobId]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const data = await recruiterService.getCandidateDetails(id, selectedJobId || undefined);
+        if (!active) return;
+        setCandidateData(data);
+
+        const existingApp = (data.applications || []).find((a) => a.job_id === selectedJobId);
+        if (existingApp) {
+          setAppStatus(existingApp.status);
+          setNotes(existingApp.notes || '');
+          setInterviewDate(existingApp.interview_date ? existingApp.interview_date.substring(0, 10) : '');
+        }
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load candidate profile:', err);
+          toast.error('Failed to load candidate profile');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id, selectedJobId]);
 
   const handleJobChange = (newJobId) => {
     setSelectedJobId(newJobId);
@@ -103,11 +129,13 @@ export default function CandidateDetail() {
         status: appStatus,
         notes,
         interview_date: interviewDate || undefined,
+        interview_time: appStatus === 'INTERVIEW' && interviewTime ? interviewTime : undefined,
+        meeting_link: appStatus === 'INTERVIEW' && meetingLink ? meetingLink : undefined,
       });
 
       toast.success(`Candidate status updated to ${appStatus}`);
       loadCandidate();
-    } catch (err) {
+    } catch {
       toast.error('Failed to update pipeline status');
     } finally {
       setUpdatingStatus(false);
@@ -140,7 +168,7 @@ export default function CandidateDetail() {
     );
   }
 
-  const { candidate, skills = [], projects = [], assessments = [], match_analysis } = candidateData;
+  const { candidate, projects = [], assessments = [], match_analysis } = candidateData;
 
   const scoreColor =
     (match_analysis?.match_score || 0) >= 85
@@ -161,10 +189,23 @@ export default function CandidateDetail() {
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Candidate Ranking
           </Link>
-          <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
-            <User className="w-7 h-7 text-indigo-400" />
-            {candidate.full_name}
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
+              <User className="w-7 h-7 text-indigo-400" />
+              {candidate.full_name}
+            </h1>
+            {candidate.id && (
+              <a
+                href={`/portfolio/${candidate.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                View Public Portfolio
+              </a>
+            )}
+          </div>
           <p className="text-sm text-slate-400 mt-0.5">
             {candidate.headline || 'Software Engineer'} • {candidate.location || 'Remote'}
           </p>
@@ -175,17 +216,15 @@ export default function CandidateDetail() {
           <label className="text-xs font-semibold text-slate-400 whitespace-nowrap px-2">
             Benchmarking Against:
           </label>
-          <select
-            value={selectedJobId}
-            onChange={(e) => handleJobChange(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-semibold focus:outline-none focus:border-indigo-500"
-          >
-            {jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title}
-              </option>
-            ))}
-          </select>
+          <div className="min-w-[200px]">
+            <CustomSelect
+              value={selectedJobId}
+              size="sm"
+              ariaLabel="Benchmarking Job"
+              onChange={(val) => handleJobChange(val)}
+              options={jobs.map((j) => ({ value: j.id, label: j.title }))}
+            />
+          </div>
         </div>
       </div>
 
@@ -468,32 +507,63 @@ export default function CandidateDetail() {
               {/* Application Status Dropdown */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-300">Application Stage</label>
-                <select
+                <CustomSelect
                   value={appStatus}
-                  onChange={(e) => setAppStatus(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-semibold focus:outline-none focus:border-indigo-500"
-                >
-                  <option value="SHORTLISTED">SHORTLISTED (Candidate Passed Initial Screen)</option>
-                  <option value="INTERVIEW">INTERVIEW (Interview Scheduled)</option>
-                  <option value="ASSESSMENT">ASSESSMENT (Technical Evaluation)</option>
-                  <option value="OFFER">OFFER (Offer Extended)</option>
-                  <option value="REJECTED">REJECTED (Archived)</option>
-                </select>
+                  ariaLabel="Application Stage"
+                  onChange={(val) => setAppStatus(val)}
+                  options={[
+                    { value: 'SHORTLISTED', label: 'SHORTLISTED (Passed Initial Screen)' },
+                    { value: 'INTERVIEW', label: 'INTERVIEW (Interview Scheduled)' },
+                    { value: 'ASSESSMENT', label: 'ASSESSMENT (Technical Evaluation)' },
+                    { value: 'OFFER', label: 'OFFER (Offer Extended)' },
+                    { value: 'REJECTED', label: 'REJECTED (Archived)' },
+                  ]}
+                />
               </div>
 
-              {/* Interview Date (if status is INTERVIEW) */}
+              {/* Interview Date, Time & Meeting Link (if status is INTERVIEW) */}
               {appStatus === 'INTERVIEW' && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-indigo-400" />
-                    Target Interview Date
-                  </label>
-                  <input
-                    type="date"
-                    value={interviewDate}
-                    onChange={(e) => setInterviewDate(e.target.value)}
-                    className="w-full px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
-                  />
+                <div className="space-y-3 p-3 rounded-xl bg-slate-900/70 border border-indigo-500/20">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+                        <Calendar className="w-3 h-3 text-indigo-400" />
+                        Interview Date
+                      </label>
+                      <input
+                        type="date"
+                        value={interviewDate}
+                        onChange={(e) => setInterviewDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-indigo-400" />
+                        Time Slot
+                      </label>
+                      <input
+                        type="text"
+                        value={interviewTime}
+                        onChange={(e) => setInterviewTime(e.target.value)}
+                        placeholder="e.g. 15:00 IST"
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+                      <Link2 className="w-3 h-3 text-indigo-400" />
+                      Video Meeting Link (sent in email &amp; .ics invite)
+                    </label>
+                    <input
+                      type="url"
+                      value={meetingLink}
+                      onChange={(e) => setMeetingLink(e.target.value)}
+                      placeholder="https://meet.google.com/abc-defg-hij"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
                 </div>
               )}
 

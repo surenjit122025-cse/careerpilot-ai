@@ -1,50 +1,29 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
   Briefcase,
   Users,
   CheckCircle2,
   Clock,
   Trophy,
-  ArrowRight,
   PlusCircle,
-  Building2,
-  MapPin,
-  TrendingUp,
   Sparkles,
-  Search,
-  Filter,
   Eye,
-  ShieldCheck,
   ChevronRight,
+  Download,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { recruiterService } from '../../services/recruiterService';
 import { SkeletonStats, SkeletonList } from '../../components/common/SkeletonLoader';
 import { useWebSocket } from '../../context/WebSocketContext';
+import { exportRecruiterSummaryCsv } from '../../utils/exportUtils';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const { connected: wsConnected, subscribe } = useWebSocket();
 
-  useEffect(() => {
-    loadDashboard();
-
-    const unsubNew = subscribe('applicant:new', () => {
-      loadDashboard();
-    });
-    const unsubStatus = subscribe('applicant:status_change', () => {
-      loadDashboard();
-    });
-    return () => {
-      unsubNew();
-      unsubStatus();
-    };
-  }, [subscribe]);
-
-  const loadDashboard = async () => {
+  const loadDashboard = useCallback(async () => {
     try {
       setLoading(true);
       const res = await recruiterService.getDashboard();
@@ -55,7 +34,37 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await recruiterService.getDashboard();
+        if (active) setData(res);
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load recruiter dashboard:', err);
+          toast.error('Could not load recruiter metrics');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+
+    const unsubNew = subscribe('applicant:new', () => {
+      loadDashboard();
+    });
+    const unsubStatus = subscribe('applicant:status_change', () => {
+      loadDashboard();
+    });
+    return () => {
+      active = false;
+      unsubNew();
+      unsubStatus();
+    };
+  }, [subscribe, loadDashboard]);
 
   const metrics = data?.metrics || {
     active_jobs: 0,
@@ -98,7 +107,19 @@ export default function Dashboard() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={loading || !data}
+            onClick={() => {
+              exportRecruiterSummaryCsv(data);
+              toast.success('Exported Recruiter Pipeline CSV!');
+            }}
+            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-sm font-semibold border border-slate-700 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </button>
           <Link
             to="/recruiter/candidates"
             className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold border border-slate-700 transition-all flex items-center gap-2"

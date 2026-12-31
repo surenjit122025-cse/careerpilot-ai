@@ -35,6 +35,18 @@ export const recommendProjects = async (req, res, next) => {
   }
 };
 
+export const generateProjectBlueprint = async (req, res, next) => {
+  try {
+    const created = await projectService.generateCustomProjectBlueprint(req.user.id, req.body || {});
+    return sendSuccess(res, 'Custom AI project blueprint generated successfully', created, 201);
+  } catch (error) {
+    if (error.message.includes('Please enter a topic')) {
+      return sendError(res, error.message, 'VALIDATION_ERROR', 400);
+    }
+    next(error);
+  }
+};
+
 export const updateProjectStatus = async (req, res, next) => {
   try {
     const { id } = req.params;

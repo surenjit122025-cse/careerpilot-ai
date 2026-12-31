@@ -4,8 +4,6 @@ import {
   FolderOpen,
   Rocket,
   CheckCircle2,
-  Clock,
-  Target,
   Sparkles,
   Zap,
   TrendingUp,
@@ -13,20 +11,31 @@ import {
   GitBranch,
   ChevronRight,
   Layers,
-  Code2,
-  AlertCircle,
   PlayCircle,
   FileCheck,
   Check,
   RefreshCw,
   Filter,
   X,
-  Compass,
-  Award
+  Star,
+  Code2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { projectService } from '../../services/projectService';
-import { Link } from 'react-router-dom';
+import CustomSelect from '../../components/common/CustomSelect';
+
+function parseGithubRepo(url = '') {
+  try {
+    const u = new URL(url.trim());
+    if (!u.hostname.toLowerCase().includes('github.com')) return null;
+    const parts = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
+    if (parts.length < 2 || !parts[0] || !parts[1]) return null;
+    const repo = parts[1].replace(/\.git$/i, '');
+    return { owner: parts[0], repo, slug: `${parts[0]}/${repo}` };
+  } catch {
+    return null;
+  }
+}
 
 const DIFFICULTY_COLORS = {
   Beginner: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
@@ -56,23 +65,52 @@ export default function Projects() {
   // Status update modal
   const [editingProject, setEditingProject] = useState(null);
   const [statusForm, setStatusForm] = useState({ status: 'IN_PROGRESS', github_url: '', live_demo_url: '' });
+  const [repoMetaByProject, setRepoMetaByProject] = useState({});
+  const [checkingRepoId, setCheckingRepoId] = useState(null);
   const [updating, setUpdating] = useState(false);
 
-  useEffect(() => {
-    loadProjects();
-  }, []);
+  // Custom AI blueprint generator modal
+  const [blueprintModalOpen, setBlueprintModalOpen] = useState(false);
+  const [blueprintForm, setBlueprintForm] = useState({ topic: '', difficulty: 'Intermediate' });
+  const [generatingBlueprint, setGeneratingBlueprint] = useState(false);
 
-  const loadProjects = async () => {
+  const handleGenerateBlueprint = async (e) => {
+    e.preventDefault();
+    if (!blueprintForm.topic.trim()) return;
     try {
-      setLoading(true);
-      const data = await projectService.getProjects();
-      setProjects(data || []);
+      setGeneratingBlueprint(true);
+      const created = await projectService.generateCustomBlueprint(blueprintForm);
+      if (created) {
+        setProjects((prev) => [created, ...prev]);
+        setBlueprintModalOpen(false);
+        setBlueprintForm({ topic: '', difficulty: 'Intermediate' });
+        setSelectedProject(created);
+        toast.success(`Custom blueprint created (${created.engine === 'gemini' ? 'Gemini AI' : 'Smart Engine'})!`);
+      }
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to load projects');
+      toast.error(err?.response?.data?.message || 'Failed to generate blueprint');
     } finally {
-      setLoading(false);
+      setGeneratingBlueprint(false);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const data = await projectService.getProjects();
+        if (active) setProjects(data || []);
+      } catch (err) {
+        if (active) toast.error(err?.response?.data?.message || 'Failed to load projects');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleRecommend = async () => {
     try {
@@ -99,9 +137,25 @@ export default function Projects() {
   const handleSaveStatus = async (e) => {
     e.preventDefault();
     if (!editingProject) return;
+
+    const ghUrl = statusForm.github_url.trim();
+    const demoUrl = statusForm.live_demo_url.trim();
+    if (ghUrl && !parseGithubRepo(ghUrl)) {
+      toast.error('Enter a valid GitHub repository URL (https://github.com/owner/repo).');
+      return;
+    }
+    if (demoUrl && !/^https?:\/\/.+/i.test(demoUrl)) {
+      toast.error('Live demo URL must start with http:// or https://');
+      return;
+    }
+
     try {
       setUpdating(true);
-      const updated = await projectService.updateProjectStatus(editingProject.id, statusForm);
+      const updated = await projectService.updateProjectStatus(editingProject.id, {
+        ...statusForm,
+        github_url: ghUrl,
+        live_demo_url: demoUrl,
+      });
       setProjects((prev) => prev.map((p) => (p.id === editingProject.id ? updated : p)));
       toast.success(`Project updated to ${statusForm.status}!`);
       setEditingProject(null);
@@ -109,6 +163,45 @@ export default function Projects() {
       toast.error(err?.response?.data?.message || 'Failed to update project status');
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleInspectGithubRepo = async (proj) => {
+    const parsed = parseGithubRepo(proj.github_url);
+    if (!parsed) {
+      toast.error('Repository link must be a valid github.com/owner/repo URL.');
+      return;
+    }
+    try {
+      setCheckingRepoId(proj.id);
+      const res = await fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const meta = await res.json();
+      setRepoMetaByProject((prev) => ({
+        ...prev,
+        [proj.id]: {
+          verified: true,
+          slug: parsed.slug,
+          stars: meta.stargazers_count ?? 0,
+          language: meta.language || 'Code',
+          updated: meta.pushed_at ? String(meta.pushed_at).split('T')[0] : '',
+        },
+      }));
+      toast.success(`Verified ${parsed.slug} (${meta.language || 'Repository'})`);
+    } catch {
+      setRepoMetaByProject((prev) => ({
+        ...prev,
+        [proj.id]: {
+          verified: false,
+          slug: parsed.slug,
+          note: 'URL valid (live GitHub API unreachable)',
+        },
+      }));
+      toast('GitHub URL format valid (live stats unavailable offline)', { icon: 'ℹ️' });
+    } finally {
+      setCheckingRepoId(null);
     }
   };
 
@@ -134,11 +227,6 @@ export default function Projects() {
       {/* =================================================================== */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900 text-white p-8 sm:p-10 shadow-2xl border border-indigo-800/40">
         <div className="relative z-10 max-w-2xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold uppercase tracking-wider backdrop-blur-sm">
-            <Sparkles size={14} className="text-amber-400" />
-            AI Project Recommendation Engine
-          </div>
-
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
             Portfolio Project Blueprints
           </h1>
@@ -164,6 +252,15 @@ export default function Projects() {
                 <span className="text-base font-bold text-white">{completedCount} projects</span>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setBlueprintModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-sm font-bold backdrop-blur-md transition cursor-pointer"
+            >
+              <Sparkles size={16} className="text-amber-300" />
+              Custom AI Blueprint
+            </button>
 
             <button
               onClick={handleRecommend}
@@ -340,31 +437,66 @@ export default function Projects() {
                     </div>
                   )}
 
-                  {/* Links if available */}
-                  {(proj.github_url || proj.live_demo_url) && (
-                    <div className="flex items-center gap-3 pt-1 text-xs">
-                      {proj.github_url && (
-                        <a
-                          href={proj.github_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
-                        >
-                          <GitBranch size={13} /> Repository
-                        </a>
-                      )}
-                      {proj.live_demo_url && (
-                        <a
-                          href={proj.live_demo_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
-                        >
-                          <ExternalLink size={13} /> Live Demo
-                        </a>
-                      )}
-                    </div>
-                  )}
+                  {/* Links & GitHub Live Stack Check */}
+                  {(proj.github_url || proj.live_demo_url) && (() => {
+                    const ghParsed = parseGithubRepo(proj.github_url);
+                    const repoMeta = repoMetaByProject[proj.id];
+                    return (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                          {proj.github_url && (
+                            <a
+                              href={proj.github_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
+                            >
+                              <GitBranch size={13} />
+                              <span>{ghParsed ? ghParsed.slug : 'Repository'}</span>
+                            </a>
+                          )}
+                          {ghParsed && (
+                            <button
+                              type="button"
+                              disabled={checkingRepoId === proj.id}
+                              onClick={() => handleInspectGithubRepo(proj)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-500 transition cursor-pointer disabled:opacity-50"
+                            >
+                              <Code2 size={11} />
+                              <span>{checkingRepoId === proj.id ? 'Checking...' : 'Check Stack'}</span>
+                            </button>
+                          )}
+                          {proj.live_demo_url && (
+                            <a
+                              href={proj.live_demo_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
+                            >
+                              <ExternalLink size={13} /> Live Demo
+                            </a>
+                          )}
+                        </div>
+                        {repoMeta && (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-300">
+                            {repoMeta.verified ? (
+                              <>
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-500 font-semibold">
+                                  <CheckCircle2 size={11} /> {repoMeta.language}
+                                </span>
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 text-amber-500 font-semibold">
+                                  <Star size={11} /> {repoMeta.stars}
+                                </span>
+                                {repoMeta.updated && <span>Updated {repoMeta.updated}</span>}
+                              </>
+                            ) : (
+                              <span>{repoMeta.note}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Footer Action Buttons */}
@@ -578,15 +710,16 @@ export default function Projects() {
                   <label className="text-xs font-bold text-gray-600 dark:text-gray-300 block mb-1">
                     Development Status
                   </label>
-                  <select
+                  <CustomSelect
                     value={statusForm.status}
-                    onChange={(e) => setStatusForm({ ...statusForm, status: e.target.value })}
-                    className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm focus:border-indigo-500 outline-none"
-                  >
-                    <option value="RECOMMENDED">Recommended (Not Started)</option>
-                    <option value="IN_PROGRESS">In Progress (Active Building)</option>
-                    <option value="COMPLETED">Completed (Live & Ready)</option>
-                  </select>
+                    ariaLabel="Development Status"
+                    onChange={(val) => setStatusForm({ ...statusForm, status: val })}
+                    options={[
+                      { value: 'RECOMMENDED', label: 'Recommended (Not Started)' },
+                      { value: 'IN_PROGRESS', label: 'In Progress (Active Building)' },
+                      { value: 'COMPLETED', label: 'Completed (Live & Ready)' },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -629,6 +762,93 @@ export default function Projects() {
                     className="px-6 py-2.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition cursor-pointer disabled:opacity-50"
                   >
                     {updating ? 'Saving...' : 'Save Progress'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+
+        {blueprintModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="bg-white dark:bg-gray-900 rounded-3xl max-w-md w-full p-6 border border-gray-200 dark:border-gray-700 shadow-2xl space-y-5"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-indigo-500/15 text-indigo-400">
+                    <Sparkles size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white">Custom AI Blueprint</h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Generate a tailored architecture &amp; milestone plan
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBlueprintModalOpen(false)}
+                  className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-white cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleGenerateBlueprint} className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-gray-600 dark:text-gray-300 block mb-1.5">
+                    Target Skill, Domain, or Project Idea
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g., Distributed Rate Limiter with Redis, RAG Legal Assistant..."
+                    value={blueprintForm.topic}
+                    onChange={(e) => setBlueprintForm((prev) => ({ ...prev, topic: e.target.value }))}
+                    className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:border-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-gray-600 dark:text-gray-300 block mb-1.5">
+                    Target Complexity
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {['Beginner', 'Intermediate', 'Advanced'].map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        onClick={() => setBlueprintForm((prev) => ({ ...prev, difficulty: level }))}
+                        className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          blueprintForm.difficulty === level
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'
+                        }`}
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setBlueprintModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={generatingBlueprint || !blueprintForm.topic.trim()}
+                    className="px-5 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition cursor-pointer disabled:opacity-50"
+                  >
+                    {generatingBlueprint ? 'Generating...' : 'Generate Blueprint'}
                   </button>
                 </div>
               </form>

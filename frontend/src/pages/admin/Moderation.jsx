@@ -1,20 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldAlert,
-  ShieldCheck,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
-  Search,
-  Filter,
   MessageSquare,
   Clock,
-  ExternalLink,
-  ChevronRight,
   X,
   Save,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import CustomSelect from '../../components/common/CustomSelect';
 import { adminService } from '../../services/adminService';
 
 export default function Moderation() {
@@ -29,11 +24,7 @@ export default function Moderation() {
   const [moderationNotes, setModerationNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    loadModerationQueue();
-  }, [statusFilter, entityFilter]);
-
-  const loadModerationQueue = async () => {
+  const loadModerationQueue = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getModerationQueue({
@@ -41,12 +32,33 @@ export default function Moderation() {
         entity_type: entityFilter !== 'all' ? entityFilter : undefined,
       });
       setItems(res.items || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load content moderation queue');
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter, entityFilter]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await adminService.getModerationQueue({
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+          entity_type: entityFilter !== 'all' ? entityFilter : undefined,
+        });
+        if (active) setItems(res.items || []);
+      } catch {
+        if (active) toast.error('Failed to load content moderation queue');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [statusFilter, entityFilter]);
 
   const handleOpenDecision = (item, defaultDecision) => {
     setSelectedItem(item);
@@ -67,7 +79,7 @@ export default function Moderation() {
       toast.success(`Report marked as ${decisionStatus}`);
       setSelectedItem(null);
       loadModerationQueue();
-    } catch (err) {
+    } catch {
       toast.error('Failed to submit moderation decision');
     } finally {
       setSubmitting(false);
@@ -253,15 +265,17 @@ export default function Moderation() {
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-300">Decision Outcome</label>
-                <select
+                <CustomSelect
                   value={decisionStatus}
-                  onChange={(e) => setDecisionStatus(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-850 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-                >
-                  <option value="APPROVED">APPROVED (Content verified and allowed)</option>
-                  <option value="RESOLVED">RESOLVED (Action taken / addressed)</option>
-                  <option value="REJECTED">REJECTED (Violates platform policy / hidden)</option>
-                </select>
+                  size="sm"
+                  ariaLabel="Decision Outcome"
+                  onChange={(val) => setDecisionStatus(val)}
+                  options={[
+                    { value: 'APPROVED', label: 'APPROVED (Content verified and allowed)' },
+                    { value: 'RESOLVED', label: 'RESOLVED (Action taken / addressed)' },
+                    { value: 'REJECTED', label: 'REJECTED (Violates platform policy / hidden)' },
+                  ]}
+                />
               </div>
 
               <div className="space-y-1">

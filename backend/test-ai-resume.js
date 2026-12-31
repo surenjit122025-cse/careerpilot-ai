@@ -269,6 +269,22 @@ ACHIEVEMENTS
   );
   assert(shortImproveRes.statusCode === 400, 'Rejects short text (< 3 chars) with 400 Bad Request');
 
+  // Role & JD Tailoring
+  const tailorRes = await makeRequest(
+    'POST',
+    '/api/resume/tailor',
+    {
+      targetRole: 'Backend Software Engineer',
+      jobDescription: 'Build Node.js microservices with PostgreSQL, Redis, and Docker.',
+      summary: 'Software engineer building web apps.',
+      skills: { languages: ['JavaScript'], frameworks: ['React'], tools: ['Git'] },
+    },
+    { authorization: `Bearer ${studentToken}` }
+  );
+  assert(tailorRes.statusCode === 200, 'POST /api/resume/tailor returns 200 OK');
+  assert(typeof tailorRes.data?.data?.tailoredSummary === 'string' && tailorRes.data.data.tailoredSummary.length > 15, 'Returns tailored summary');
+  assert(Array.isArray(tailorRes.data?.data?.recommendedKeywords), 'Returns recommended keywords array');
+
   // Step 6: Security & RBAC Boundaries
   console.log('\n--- Step 6: RBAC & Security Boundaries ---');
   const recruiterDenied = await makeRequest(

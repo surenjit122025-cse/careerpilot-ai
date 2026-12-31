@@ -1,19 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Award,
   Code2,
   Search,
   PlusCircle,
   Trash2,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Sparkles,
-  Layers,
   X,
-  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import CustomSelect from '../../components/common/CustomSelect';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { adminService } from '../../services/adminService';
 
 const ASSESSMENT_SKILLS = ['All', 'Python', 'SQL', 'JavaScript', 'React', 'Machine Learning', 'Statistics', 'DBMS', 'DSA', 'Git'];
@@ -28,6 +24,7 @@ export default function AssessmentsProjects() {
   const [searchTerm, setSearchTerm] = useState('');
   const [skillFilter, setSkillFilter] = useState('All');
   const [passedFilter, setPassedFilter] = useState('all');
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   // New Project Blueprint Modal
   const [showProjectModal, setShowProjectModal] = useState(false);
@@ -41,15 +38,7 @@ export default function AssessmentsProjects() {
     expected_outcome: 'Deployable service with automated test suite.',
   });
 
-  useEffect(() => {
-    if (activeTab === 'assessments') {
-      loadAssessments();
-    } else {
-      loadProjects();
-    }
-  }, [activeTab, skillFilter, passedFilter]);
-
-  const loadAssessments = async () => {
+  const loadAssessments = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getAssessments({
@@ -58,24 +47,53 @@ export default function AssessmentsProjects() {
         passed: passedFilter !== 'all' ? passedFilter : undefined,
       });
       setAssessments(res.assessments || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load assessment records');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm, skillFilter, passedFilter]);
 
-  const loadProjects = async () => {
+  const loadProjects = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getProjects({ search: searchTerm });
       setProjects(res.projects || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load project records');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        if (activeTab === 'assessments') {
+          const res = await adminService.getAssessments({
+            search: searchTerm,
+            skill: skillFilter !== 'All' ? skillFilter : undefined,
+            passed: passedFilter !== 'all' ? passedFilter : undefined,
+          });
+          if (active) setAssessments(res.assessments || []);
+        } else {
+          const res = await adminService.getProjects({ search: searchTerm });
+          if (active) setProjects(res.projects || []);
+        }
+      } catch {
+        if (active) {
+          toast.error(activeTab === 'assessments' ? 'Failed to load assessment records' : 'Failed to load project records');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, skillFilter, passedFilter, searchTerm]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -83,17 +101,22 @@ export default function AssessmentsProjects() {
     else loadProjects();
   };
 
-  const handleInvalidateAssessment = async (id) => {
-    if (!window.confirm('Invalidate this assessment? The candidate will need to retake this evaluation.')) {
-      return;
-    }
-    try {
-      await adminService.invalidateAssessment(id);
-      toast.success('Assessment invalidated and purged');
-      setAssessments(assessments.filter((a) => a.id !== id));
-    } catch (err) {
-      toast.error('Failed to invalidate assessment');
-    }
+  const handleInvalidateAssessment = (id) => {
+    setConfirmDialog({
+      title: 'Invalidate Assessment',
+      message: 'Invalidate this assessment? The candidate will need to retake this evaluation.',
+      confirmLabel: 'Invalidate',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.invalidateAssessment(id);
+          toast.success('Assessment invalidated and purged');
+          setAssessments(assessments.filter((a) => a.id !== id));
+        } catch {
+          toast.error('Failed to invalidate assessment');
+        }
+      },
+    });
   };
 
   const handleCreateProject = async (e) => {
@@ -117,20 +140,27 @@ export default function AssessmentsProjects() {
       toast.success('Project blueprint published');
       setShowProjectModal(false);
       loadProjects();
-    } catch (err) {
+    } catch {
       toast.error('Failed to create project blueprint');
     }
   };
 
-  const handleDeleteProject = async (id) => {
-    if (!window.confirm('Delete this project blueprint?')) return;
-    try {
-      await adminService.deleteProject(id);
-      toast.success('Project deleted');
-      setProjects(projects.filter((p) => p.id !== id));
-    } catch (err) {
-      toast.error('Failed to delete project');
-    }
+  const handleDeleteProject = (id) => {
+    setConfirmDialog({
+      title: 'Delete Project Blueprint',
+      message: 'Delete this project blueprint from governance catalog?',
+      confirmLabel: 'Delete Blueprint',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.deleteProject(id);
+          toast.success('Project deleted');
+          setProjects(projects.filter((p) => p.id !== id));
+        } catch {
+          toast.error('Failed to delete project');
+        }
+      },
+    });
   };
 
   return (
@@ -198,27 +228,30 @@ export default function AssessmentsProjects() {
 
         {activeTab === 'assessments' && (
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-            >
-              {ASSESSMENT_SKILLS.map((sk) => (
-                <option key={sk} value={sk}>
-                  {sk}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-[155px]">
+              <CustomSelect
+                value={skillFilter}
+                size="xs"
+                searchable
+                ariaLabel="Filter by skill"
+                onChange={(val) => setSkillFilter(val)}
+                options={ASSESSMENT_SKILLS.map((sk) => ({ value: sk, label: sk }))}
+              />
+            </div>
 
-            <select
-              value={passedFilter}
-              onChange={(e) => setPassedFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-            >
-              <option value="all">All Outcomes</option>
-              <option value="true">Passed Only</option>
-              <option value="false">Failed Only</option>
-            </select>
+            <div className="min-w-[130px]">
+              <CustomSelect
+                value={passedFilter}
+                size="xs"
+                ariaLabel="Filter by outcome"
+                onChange={(val) => setPassedFilter(val)}
+                options={[
+                  { value: 'all', label: 'All Outcomes' },
+                  { value: 'true', label: 'Passed Only' },
+                  { value: 'false', label: 'Failed Only' },
+                ]}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -377,28 +410,32 @@ export default function AssessmentsProjects() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-300">Difficulty</label>
-                  <select
+                  <CustomSelect
                     value={projectForm.difficulty}
-                    onChange={(e) => setProjectForm({ ...projectForm, difficulty: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-850 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-                  >
-                    <option value="Beginner">Beginner</option>
-                    <option value="Intermediate">Intermediate</option>
-                    <option value="Advanced">Advanced</option>
-                  </select>
+                    size="sm"
+                    ariaLabel="Project Difficulty"
+                    onChange={(val) => setProjectForm({ ...projectForm, difficulty: val })}
+                    options={[
+                      { value: 'Beginner', label: 'Beginner' },
+                      { value: 'Intermediate', label: 'Intermediate' },
+                      { value: 'Advanced', label: 'Advanced' },
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-300">Career Impact</label>
-                  <select
+                  <CustomSelect
                     value={projectForm.career_relevance}
-                    onChange={(e) => setProjectForm({ ...projectForm, career_relevance: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-850 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-                  >
-                    <option value="Critical">Critical Impact</option>
-                    <option value="High">High Impact</option>
-                    <option value="Medium">Medium Impact</option>
-                  </select>
+                    size="sm"
+                    ariaLabel="Career Impact"
+                    onChange={(val) => setProjectForm({ ...projectForm, career_relevance: val })}
+                    options={[
+                      { value: 'Critical', label: 'Critical Impact' },
+                      { value: 'High', label: 'High Impact' },
+                      { value: 'Medium', label: 'Medium Impact' },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -454,6 +491,15 @@ export default function AssessmentsProjects() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

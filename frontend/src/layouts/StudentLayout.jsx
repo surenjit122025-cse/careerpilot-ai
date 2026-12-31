@@ -1,22 +1,24 @@
 import Logo from '../components/common/Logo';
-import { useState, useEffect, useCallback } from 'react';
+import UserAvatar from '../components/common/UserAvatar';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { NavLink, Outlet, useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   LayoutDashboard,
   FileText,
-  Target,
-  Award,
+  PenTool,
+  Compass,
+  Zap,
   Map,
-  CheckCircle2,
-  FolderOpen,
+  ClipboardCheck,
+  FolderKanban,
   Briefcase,
   Layers,
   Mic,
   Bot,
-  BarChart2,
-  User,
+  BarChart3,
+  UserCircle,
   Settings,
   LogOut,
   Sun,
@@ -24,49 +26,162 @@ import {
   Menu,
   X,
   Sparkles,
-  Compass,
   Bell,
-  ChevronRight
+  ChevronRight,
+  ChevronDown,
 } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
-import { APP_NAME } from '../utils/constants';
 import { notificationService } from '../services/notificationService';
 import { useWebSocket } from '../context/WebSocketContext';
 
 const SIDEBAR_LINKS = [
-  { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-  { name: 'Notifications', path: '/notifications', icon: Bell },
-  { name: 'Resume', path: '/resume', icon: FileText },
-  { name: 'Resume Builder', path: '/resume-builder', icon: Sparkles },
-  { name: 'Career', path: '/careers', icon: Target },
-  { name: 'Skills', path: '/skills', icon: Award },
-  { name: 'Roadmap', path: '/roadmap', icon: Map },
-  { name: 'Assessments', path: '/assessments', icon: CheckCircle2 },
-  { name: 'Projects', path: '/projects', icon: FolderOpen },
-  { name: 'Jobs', path: '/jobs', icon: Briefcase },
-  { name: 'Applications', path: '/applications', icon: Layers },
-  { name: 'Interviews', path: '/interviews', icon: Mic },
-  { name: 'AI Assistant', path: '/assistant', icon: Bot },
-  { name: 'Analytics', path: '/analytics', icon: BarChart2 },
-  { name: 'Profile', path: '/profile', icon: User },
-  { name: 'Settings', path: '/settings', icon: Settings },
+  {
+    name: 'Dashboard',
+    path: '/dashboard',
+    icon: LayoutDashboard,
+    badgeClass: 'bg-blue-500/15 border-blue-500/35 text-blue-600 dark:text-blue-400',
+    activeIconColor: 'text-blue-600',
+  },
+  {
+    name: 'Notifications',
+    path: '/notifications',
+    icon: Bell,
+    badgeClass: 'bg-amber-500/15 border-amber-500/35 text-amber-600 dark:text-amber-400',
+    activeIconColor: 'text-amber-600',
+  },
+  {
+    name: 'Resume',
+    path: '/resume',
+    icon: FileText,
+    badgeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-600 dark:text-sky-400',
+    activeIconColor: 'text-sky-600',
+  },
+  {
+    name: 'Resume Builder',
+    path: '/resume-builder',
+    icon: PenTool,
+    badgeClass: 'bg-violet-500/15 border-violet-500/35 text-violet-600 dark:text-violet-400',
+    activeIconColor: 'text-violet-600',
+  },
+  {
+    name: 'Career',
+    path: '/careers',
+    icon: Compass,
+    badgeClass: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-600 dark:text-emerald-400',
+    activeIconColor: 'text-emerald-600',
+  },
+  {
+    name: 'Skills',
+    path: '/skills',
+    icon: Zap,
+    badgeClass: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-600 dark:text-cyan-400',
+    activeIconColor: 'text-cyan-600',
+  },
+  {
+    name: 'Roadmap',
+    path: '/roadmap',
+    icon: Map,
+    badgeClass: 'bg-orange-500/15 border-orange-500/35 text-orange-600 dark:text-orange-400',
+    activeIconColor: 'text-orange-600',
+  },
+  {
+    name: 'Assessments',
+    path: '/assessments',
+    icon: ClipboardCheck,
+    badgeClass: 'bg-teal-500/15 border-teal-500/35 text-teal-600 dark:text-teal-400',
+    activeIconColor: 'text-teal-600',
+  },
+  {
+    name: 'Projects',
+    path: '/projects',
+    icon: FolderKanban,
+    badgeClass: 'bg-indigo-500/15 border-indigo-500/35 text-indigo-600 dark:text-indigo-400',
+    activeIconColor: 'text-indigo-600',
+  },
+  {
+    name: 'Jobs',
+    path: '/jobs',
+    icon: Briefcase,
+    badgeClass: 'bg-purple-500/15 border-purple-500/35 text-purple-600 dark:text-purple-400',
+    activeIconColor: 'text-purple-600',
+  },
+  {
+    name: 'Applications',
+    path: '/applications',
+    icon: Layers,
+    badgeClass: 'bg-fuchsia-500/15 border-fuchsia-500/35 text-fuchsia-600 dark:text-fuchsia-400',
+    activeIconColor: 'text-fuchsia-600',
+  },
+  {
+    name: 'Interviews',
+    path: '/interviews',
+    icon: Mic,
+    badgeClass: 'bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-400',
+    activeIconColor: 'text-rose-600',
+  },
+  {
+    name: 'AI Assistant',
+    path: '/assistant',
+    icon: Bot,
+    badgeClass: 'bg-pink-500/15 border-pink-500/35 text-pink-600 dark:text-pink-400',
+    activeIconColor: 'text-pink-600',
+  },
+  {
+    name: 'Analytics',
+    path: '/analytics',
+    icon: BarChart3,
+    badgeClass: 'bg-lime-500/15 border-lime-500/35 text-lime-600 dark:text-lime-400',
+    activeIconColor: 'text-lime-600',
+  },
+  {
+    name: 'Profile',
+    path: '/profile',
+    icon: UserCircle,
+    badgeClass: 'bg-blue-500/15 border-blue-500/35 text-blue-700 dark:text-blue-300',
+    activeIconColor: 'text-blue-700',
+  },
+  {
+    name: 'Settings',
+    path: '/settings',
+    icon: Settings,
+    badgeClass: 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300',
+    activeIconColor: 'text-amber-700',
+  },
 ];
 
 export default function StudentLayout() {
   const { user, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('careerpilot_theme') === 'light' ? false : true;
-  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const userMenuRef = useRef(null);
   const { unreadCount: wsUnreadCount, connected: wsConnected } = useWebSocket();
 
-  const effectiveUnread = wsUnreadCount !== null && wsUnreadCount !== undefined ? wsUnreadCount : unreadCount;
+  useEffect(() => {
+    if (!userMenuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [userMenuOpen]);
 
-  // Poll or sync unread notification count
+  const effectiveUnread =
+    wsUnreadCount !== null && wsUnreadCount !== undefined ? wsUnreadCount : unreadCount;
+
   const fetchUnreadCount = useCallback(async () => {
     try {
       const data = await notificationService.getUnreadCount();
@@ -77,33 +192,22 @@ export default function StudentLayout() {
   }, []);
 
   useEffect(() => {
-    fetchUnreadCount();
+    const timer = setTimeout(fetchUnreadCount, 0);
     const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
   }, [fetchUnreadCount, location.pathname]);
-
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('careerpilot_theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('careerpilot_theme', 'light');
-    }
-  }, [darkMode]);
-
-  // Close mobile sidebar on route change
-  useEffect(() => {
-    setSidebarOpen(false);
-  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
     navigate('/login');
   };
 
-  const currentRouteName =
-    SIDEBAR_LINKS.find((l) => l.path === location.pathname)?.name || 'Dashboard';
+  const currentRoute =
+    SIDEBAR_LINKS.find((l) => l.path === location.pathname) || SIDEBAR_LINKS[0];
+  const CurrentRouteIcon = currentRoute.icon;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex font-sans selection:bg-indigo-500 selection:text-white">
@@ -113,11 +217,13 @@ export default function StudentLayout() {
         toastOptions={{
           duration: 3500,
           style: {
-            background: '#0f172a',
-            color: '#f8fafc',
-            border: '1px solid #334155',
+            background: isDark ? '#111827' : '#ffffff',
+            color: isDark ? '#f9fafb' : '#0f172a',
+            border: isDark ? '1px solid #1f2937' : '1px solid #e2e8f0',
             fontSize: '12px',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)',
+            boxShadow: isDark
+              ? '0 16px 24px -4px rgba(0, 0, 0, 0.45)'
+              : '0 4px 14px -2px rgba(15, 23, 42, 0.08)',
           },
         }}
       />
@@ -143,6 +249,7 @@ export default function StudentLayout() {
           </Link>
 
           <button
+            type="button"
             onClick={() => setSidebarOpen(false)}
             className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-900 transition"
           >
@@ -151,7 +258,7 @@ export default function StudentLayout() {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
+        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
           {SIDEBAR_LINKS.map((link) => {
             const Icon = link.icon;
             const isActive = location.pathname === link.path;
@@ -161,24 +268,29 @@ export default function StudentLayout() {
               <NavLink
                 key={link.name}
                 to={link.path}
-                className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+                onClick={() => setSidebarOpen(false)}
+                className={`group flex items-center gap-3 px-2.5 py-2 rounded-xl text-xs font-semibold transition ${
                   isActive
                     ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                    : 'text-slate-300 hover:text-indigo-400 hover:bg-slate-900'
                 }`}
               >
-                <Icon
-                  className={`w-4 h-4 transition ${
-                    isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-400'
+                <span
+                  className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-200 ${
+                    isActive
+                      ? `bg-white/95 border-white shadow-sm ${link.activeIconColor}`
+                      : `${link.badgeClass} group-hover:scale-105`
                   }`}
-                />
-                <span className="flex-1">{link.name}</span>
-                {isNotif && unreadCount > 0 && (
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </span>
+                <span className="flex-1 truncate">{link.name}</span>
+                {isNotif && effectiveUnread > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-indigo-500 text-[10px] font-bold text-white shadow-sm">
-                    {unreadCount > 9 ? '9+' : unreadCount}
+                    {effectiveUnread > 9 ? '9+' : effectiveUnread}
                   </span>
                 )}
-                {isActive && <ChevronRight className="w-3.5 h-3.5 text-indigo-200" />}
+                {isActive && <ChevronRight className="w-3.5 h-3.5 text-indigo-200 shrink-0" />}
               </NavLink>
             );
           })}
@@ -188,11 +300,15 @@ export default function StudentLayout() {
         <div className="p-3 border-t border-slate-800/80 bg-slate-950 space-y-2">
           <Link
             to="/profile"
+            onClick={() => setSidebarOpen(false)}
             className="flex items-center gap-3 p-2 rounded-xl bg-slate-900/60 hover:bg-slate-900 border border-slate-800 transition group"
           >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-xs shadow-sm">
-              {user?.fullName ? user.fullName.charAt(0).toUpperCase() : 'S'}
-            </div>
+            <UserAvatar
+              src={user?.avatarUrl || user?.profile?.avatar_url}
+              name={user?.fullName}
+              email={user?.email}
+              size="sm"
+            />
             <div className="flex-1 min-w-0">
               <span className="text-xs font-semibold text-white block truncate group-hover:text-indigo-300 transition">
                 {user?.fullName || user?.email?.split('@')[0]}
@@ -204,8 +320,9 @@ export default function StudentLayout() {
           </Link>
 
           <button
+            type="button"
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 rounded-xl transition"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 rounded-xl transition cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -220,15 +337,21 @@ export default function StudentLayout() {
           <div className="flex items-center gap-3">
             {/* Mobile Hamburger Button */}
             <button
+              type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            {/* Breadcrumb / Current View */}
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-white tracking-tight">{currentRouteName}</h2>
+            {/* Current Section Icon Logo + Title */}
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${currentRoute.badgeClass}`}
+              >
+                <CurrentRouteIcon className="w-4 h-4" />
+              </span>
+              <h2 className="text-sm font-bold text-white tracking-tight">{currentRoute.name}</h2>
             </div>
           </div>
 
@@ -242,7 +365,10 @@ export default function StudentLayout() {
             >
               <Bell className="w-4 h-4 text-slate-300 group-hover:text-indigo-400 transition" />
               {wsConnected && (
-                <span className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500" title="WebSocket Live Connected" />
+                <span
+                  className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500"
+                  title="WebSocket Live Connected"
+                />
               )}
               {effectiveUnread > 0 && (
                 <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white shadow-sm shadow-indigo-500 animate-pulse">
@@ -261,12 +387,116 @@ export default function StudentLayout() {
 
             {/* Dark / Light Mode Toggle */}
             <button
-              onClick={() => setDarkMode(!darkMode)}
-              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition"
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800 transition cursor-pointer"
             >
-              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
+              {isDark ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-indigo-400" />
+              )}
             </button>
+
+            {/* Professional User Account Dropdown */}
+            <div ref={userMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setUserMenuOpen((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
+                className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/70 hover:bg-slate-900 px-2.5 py-1.5 text-xs transition cursor-pointer"
+              >
+                <UserAvatar
+                  src={user?.avatarUrl || user?.profile?.avatar_url}
+                  name={user?.fullName}
+                  email={user?.email}
+                  size="xs"
+                />
+                <span className="hidden sm:inline font-semibold text-slate-200 max-w-[120px] truncate">
+                  {user?.fullName || user?.email?.split('@')[0] || 'Account'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                    userMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {userMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-60 rounded-2xl border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/15 dark:shadow-black/50 overflow-hidden z-50"
+                >
+                  <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center gap-2.5">
+                    <UserAvatar
+                      src={user?.avatarUrl || user?.profile?.avatar_url}
+                      name={user?.fullName}
+                      email={user?.email}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {user?.fullName || user?.email?.split('@')[0]}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono mt-0.5">
+                        {user?.email}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-1.5 space-y-0.5">
+                    <Link
+                      to="/profile"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition"
+                    >
+                      <UserCircle className="w-4 h-4 text-blue-500" />
+                      <span>My Profile</span>
+                    </Link>
+                    <Link
+                      to="/analytics"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition"
+                    >
+                      <BarChart3 className="w-4 h-4 text-emerald-500" />
+                      <span>Career Analytics</span>
+                    </Link>
+                    <Link
+                      to="/onboarding"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition"
+                    >
+                      <Sparkles className="w-4 h-4 text-indigo-500" />
+                      <span>Career Preferences</span>
+                    </Link>
+                    <Link
+                      to="/settings"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition"
+                    >
+                      <Settings className="w-4 h-4 text-amber-500" />
+                      <span>Account Settings</span>
+                    </Link>
+                  </div>
+
+                  <div className="p-1.5 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

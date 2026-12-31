@@ -8,15 +8,14 @@ import {
   Mic,
   Briefcase,
   Layers,
-  Sparkles,
   AlertCircle,
   ArrowRight,
-  TrendingUp,
   RefreshCw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { dashboardService } from '../../services/dashboardService';
 import { useAuth } from '../../context/AuthContext';
+import UserAvatar from '../../components/common/UserAvatar';
 
 // Reusable Dashboard Subcomponents
 import StatCard from '../../components/dashboard/StatCard';
@@ -28,6 +27,7 @@ import NotificationCenterCard from '../../components/dashboard/NotificationCente
 import RecommendedJobsCard from '../../components/dashboard/RecommendedJobsCard';
 import LearningProgressCard from '../../components/dashboard/LearningProgressCard';
 import RecentActivityCard from '../../components/dashboard/RecentActivityCard';
+import WeeklyGoalsCard from '../../components/dashboard/WeeklyGoalsCard';
 import DashboardSkeleton from '../../components/dashboard/DashboardSkeleton';
 import DashboardError from '../../components/dashboard/DashboardError';
 
@@ -63,7 +63,25 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    loadDashboard();
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const dashboardData = await dashboardService.getDashboardData();
+        if (active) setData(dashboardData);
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load student dashboard', err);
+          setError(err.response?.data?.message || err.message || 'Failed to load dashboard metrics.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {
@@ -74,7 +92,7 @@ export default function Dashboard() {
     return <DashboardError error={error} onRetry={() => loadDashboard(true)} />;
   }
 
-  const { profile, targetRole, stats, skillsAnalysis, tasks, activities, recommendedJobs } = data;
+  const { profile, stats, skillsAnalysis, tasks, activities, recommendedJobs } = data;
   const studentName = profile?.full_name || user?.fullName || 'Student Candidate';
   const isOnboarded = profile?.onboarding_completed;
 
@@ -89,18 +107,23 @@ export default function Dashboard() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="space-y-1 relative z-10">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3.5 relative z-10">
+          <UserAvatar
+            src={profile?.avatar_url || user?.avatarUrl}
+            name={studentName}
+            email={user?.email}
+            size="md"
+          />
+          <div className="space-y-1">
             <h1 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
               Welcome back, {studentName}!
             </h1>
-            </div>
-
-          <p className="text-xs sm:text-sm text-slate-400">
-            {profile?.college
-              ? `${profile.degree || 'Degree'} in ${profile.branch || 'Engineering'} • ${profile.college} (Graduating ${profile.graduation_year || 2026})`
-              : 'Continuous AI career readiness & skill competency tracker.'}
-          </p>
+            <p className="text-xs sm:text-sm text-slate-400">
+              {profile?.college
+                ? `${profile.degree || 'Degree'} in ${profile.branch || 'Engineering'} • ${profile.college} (Graduating ${profile.graduation_year || 2026})`
+                : 'Continuous AI career readiness & skill competency tracker.'}
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-3 relative z-10 self-stretch sm:self-auto justify-between sm:justify-end">
@@ -168,11 +191,10 @@ export default function Dashboard() {
         <StatCard
           title="Resume Score"
           value={`${stats.resumeScore}/100`}
-          subtitle="ATS keyword match"
+          subtitle={stats.resumeCount > 0 ? 'Latest ATS score' : 'Upload resume to score'}
           icon={<FileText className="w-4 h-4" />}
           variant="sky"
-          isDemo
-          badgeText="Optimal"
+          badgeText={stats.resumeCount > 0 ? 'Evaluated' : 'Pending'}
         />
 
         {/* 3. Skill Match */}
@@ -182,29 +204,31 @@ export default function Dashboard() {
           subtitle={`${skillsAnalysis.acquired.length}/${skillsAnalysis.totalRequired || 8} core skills`}
           icon={<Award className="w-4 h-4" />}
           variant="purple"
-          badgeText="Real-time"
+          badgeText="Live"
         />
 
         {/* 4. Interview Score */}
         <StatCard
           title="Interview Score"
           value={`${stats.interviewScore}%`}
-          subtitle="Rubric readiness"
+          subtitle={
+            stats.interviewCount > 0
+              ? `${stats.interviewCount} mock session${stats.interviewCount === 1 ? '' : 's'}`
+              : 'Try a mock interview'
+          }
           icon={<Mic className="w-4 h-4" />}
           variant="amber"
-          isDemo
-          badgeText="Benchmark"
+          badgeText={stats.interviewCount > 0 ? 'Scored' : 'Ready'}
         />
 
         {/* 5. Applications */}
         <StatCard
           title="Applications"
           value={`${stats.activeApplications}`}
-          subtitle="1 interview stage"
+          subtitle={`${stats.interviewsCount || 0} interview stage`}
           icon={<Layers className="w-4 h-4" />}
           variant="teal"
-          isDemo
-          badgeText="Active"
+          badgeText="Pipeline"
         />
 
         {/* 6. Target Career */}
@@ -225,7 +249,7 @@ export default function Dashboard() {
           targetRole={stats.targetCareer}
           skillsScore={stats.skillMatch}
           resumeScore={stats.resumeScore}
-          projectsScore={75}
+          projectsScore={stats.projectsScore ?? 0}
           interviewScore={stats.interviewScore}
         />
 
@@ -252,9 +276,18 @@ export default function Dashboard() {
         <LearningProgressCard />
       </div>
 
-      {/* Row 5: Recent Platform Activity Feed */}
-      <div>
-        <RecentActivityCard activities={activities} />
+      {/* Row 5: Weekly Career Sprint & Recent Platform Activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <WeeklyGoalsCard
+          skillsCount={skillsAnalysis?.acquired?.length || 0}
+          interviewsCount={stats.interviewCount || 0}
+          applicationsCount={stats.activeApplications || 0}
+          readinessScore={stats.careerReadiness || 0}
+          activities={activities}
+        />
+        <div className="lg:col-span-2">
+          <RecentActivityCard activities={activities} />
+        </div>
       </div>
     </motion.div>
   );

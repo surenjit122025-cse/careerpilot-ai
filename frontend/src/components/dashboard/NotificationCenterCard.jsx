@@ -10,8 +10,7 @@ import {
   Zap,
   Check,
   ChevronRight,
-  ExternalLink,
-  Sparkles
+  ExternalLink
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { notificationService } from '../../services/notificationService';
@@ -30,7 +29,7 @@ export default function NotificationCenterCard() {
           setNotifications(res.notifications || []);
           setUnreadCount(res.unread_count || 0);
         }
-      } catch (err) {
+      } catch {
         // Silently tolerate if in fallback
       } finally {
         if (isMounted) setLoading(false);

@@ -1,33 +1,55 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   FileText,
-  Sparkles,
-  Download,
   Plus,
   Trash2,
   MoveUp,
   MoveDown,
   CheckCircle2,
   AlertTriangle,
-  Eye,
-  Edit3,
   Briefcase,
   GraduationCap,
   Award,
   Layers,
   Save,
-  RefreshCw,
-  ExternalLink,
-  ChevronRight,
   Printer,
-  Copy,
-  Info
+  Wand2,
+  Sparkles,
+  LayoutTemplate,
+  Code2,
+  Target
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '../../services/api';
-import LinkedInImportModal from '../../components/profile/LinkedInImportModal';
-import LinkedInIcon from '../../components/common/LinkedInIcon';
+import { profileService } from '../../services/profileService';
+import { assessmentService } from '../../services/assessmentService';
+import { resumeService } from '../../services/resumeService';
+
+const RESUME_TEMPLATES = [
+  { id: 'modern', label: 'Modern Tech', desc: 'Cobalt accent & structured layout' },
+  { id: 'classic', label: 'Classic Executive', desc: 'Traditional centered ATS style' },
+  { id: 'compact', label: 'Compact 1-Page', desc: 'Dense campus placement fit' },
+];
+
+function classifySkillBucket(skillName = '', category = '') {
+  const n = String(skillName).toLowerCase();
+  const c = String(category).toLowerCase();
+  if (
+    c.includes('language') ||
+    ['python', 'javascript', 'typescript', 'java', 'c++', 'go', 'rust', 'sql', 'c#'].some((k) => n.includes(k))
+  ) {
+    return 'languages';
+  }
+  if (
+    c.includes('framework') ||
+    c.includes('runtime') ||
+    ['react', 'node', 'next', 'express', 'django', 'flask', 'spring', 'tailwind', 'angular'].some((k) => n.includes(k))
+  ) {
+    return 'frameworks';
+  }
+  return 'tools';
+}
 
 // Action verbs list for ATS scoring
 const ACTION_VERBS = [
@@ -40,11 +62,14 @@ const ACTION_VERBS = [
 ];
 
 export default function ResumeBuilder() {
-  const [loading, setLoading] = useState(true);
+  const location = useLocation();
   const [saving, setSaving] = useState(false);
-  const [template, setTemplate] = useState('modern'); // 'modern' | 'tech' | 'executive'
-  const [activeTab, setActiveTab] = useState('editor'); // 'editor' | 'preview'
-  const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [tailorOpen, setTailorOpen] = useState(false);
+  const [targetRole, setTargetRole] = useState('Full-Stack Software Engineer');
+  const [targetJd, setTargetJd] = useState('');
+  const [tailoring, setTailoring] = useState(false);
+  const [tailorResult, setTailorResult] = useState(null);
 
   // Resume State
   const [resume, setResume] = useState({
@@ -67,16 +92,105 @@ export default function ResumeBuilder() {
     },
     projects: [],
     sectionOrder: ['summary', 'experience', 'projects', 'education', 'skills'],
+    template: 'modern',
   });
 
-  // Inputs for new items
-  const [newSkillInput, setNewSkillInput] = useState({ category: 'languages', text: '' });
+  const mergeParsedResumeIntoBuilder = useCallback((parsedInput) => {
+    if (!parsedInput) return 0;
+    const analysis = parsedInput.analysis || parsedInput;
+    const parsedSkills = Array.isArray(analysis.skills) ? analysis.skills : [];
+    const parsedExp = Array.isArray(analysis.experience) ? analysis.experience : [];
+    const parsedEdu = Array.isArray(analysis.education) ? analysis.education : [];
+    const parsedProj = Array.isArray(analysis.projects) ? analysis.projects : [];
+
+    setResume((prev) => {
+      const nextSkills = {
+        languages: [...(prev.skills.languages || [])],
+        frameworks: [...(prev.skills.frameworks || [])],
+        tools: [...(prev.skills.tools || [])],
+      };
+
+      parsedSkills.forEach((sk) => {
+        const name = typeof sk === 'string' ? sk : sk?.name || sk?.skill_name;
+        if (!name) return;
+        const bucket = classifySkillBucket(name, sk?.category || '');
+        if (!nextSkills[bucket].some((x) => x.toLowerCase() === name.toLowerCase())) {
+          nextSkills[bucket].push(name);
+        }
+      });
+
+      const mappedExp =
+        prev.experience.length > 0
+          ? prev.experience
+          : parsedExp.map((e, idx) =>
+              typeof e === 'string'
+                ? { id: `imp-exp-${idx}`, title: e, company: '', location: '', startDate: '', endDate: '', current: false, bullets: [] }
+                : {
+                    id: `imp-exp-${idx}`,
+                    title: e.role || e.title || 'Software Engineer',
+                    company: e.company || e.organization || '',
+                    location: e.location || '',
+                    startDate: e.start_date || e.duration || '',
+                    endDate: e.end_date || 'Present',
+                    current: false,
+                    bullets: Array.isArray(e.bullets) ? e.bullets : e.description ? [e.description] : [],
+                  }
+            );
+
+      const mappedEdu =
+        prev.education.length > 0
+          ? prev.education
+          : parsedEdu.map((ed, idx) =>
+              typeof ed === 'string'
+                ? { id: `imp-edu-${idx}`, school: ed, degree: '', field: '', graduationYear: '', gpa: '' }
+                : {
+                    id: `imp-edu-${idx}`,
+                    school: ed.institution || ed.school || ed.college || '',
+                    degree: ed.degree || '',
+                    field: ed.field || ed.branch || '',
+                    graduationYear: ed.year || ed.graduation_year || '',
+                    gpa: ed.gpa || '',
+                  }
+            );
+
+      const mappedProj =
+        prev.projects.length > 0
+          ? prev.projects
+          : parsedProj.map((p, idx) =>
+              typeof p === 'string'
+                ? { id: `imp-proj-${idx}`, name: p, techStack: '', link: '', description: '' }
+                : {
+                    id: `imp-proj-${idx}`,
+                    name: p.title || p.name || 'Project',
+                    techStack: Array.isArray(p.tech_stack) ? p.tech_stack.join(', ') : p.techStack || '',
+                    link: p.url || p.link || '',
+                    description: p.description || '',
+                  }
+            );
+
+      return {
+        ...prev,
+        personal: {
+          ...prev.personal,
+          fullName: prev.personal.fullName || analysis.full_name || analysis.name || '',
+          email: prev.personal.email || analysis.email || '',
+          phone: prev.personal.phone || analysis.phone || '',
+        },
+        summary: prev.summary || analysis.summary || '',
+        skills: nextSkills,
+        experience: mappedExp,
+        education: mappedEdu,
+        projects: mappedProj,
+      };
+    });
+
+    return parsedSkills.length;
+  }, []);
 
   // Load initial resume draft from backend
   useEffect(() => {
     async function loadDraft() {
       try {
-        setLoading(true);
         const res = await apiClient.get('/resume/builder');
         const data = res.data?.data || res.data;
         if (data) {
@@ -90,14 +204,98 @@ export default function ResumeBuilder() {
             projects: data.projects || [],
           }));
         }
+        if (location.state?.parsedResume) {
+          const count = mergeParsedResumeIntoBuilder(location.state.parsedResume);
+          toast.success(`Imported parsed resume details${count > 0 ? ` (${count} skills)` : ''}!`);
+        }
       } catch (err) {
         console.error('Failed to load resume draft', err);
-      } finally {
-        setLoading(false);
       }
     }
     loadDraft();
-  }, []);
+  }, [location.state?.parsedResume, mergeParsedResumeIntoBuilder]);
+
+  const handleImportVerifiedSkills = async () => {
+    try {
+      setImporting(true);
+      const [profileData, assessData] = await Promise.all([
+        profileService.getProfile().catch(() => null),
+        assessmentService.getAvailableAssessments().catch(() => null),
+      ]);
+
+      const verifiedFromAssessments = (assessData?.assessments || [])
+        .filter((a) => a.is_verified || a.status === 'VERIFIED')
+        .map((a) => ({ name: a.skill_name, category: a.category }));
+
+      const profileSkills = (profileData?.skills || []).map((s) => ({
+        name: s.name || s.skill_name,
+        category: s.category || '',
+      }));
+
+      const combined = [...verifiedFromAssessments, ...profileSkills].filter((s) => s.name);
+
+      let addedCount = 0;
+      setResume((prev) => {
+        const nextSkills = {
+          languages: [...(prev.skills.languages || [])],
+          frameworks: [...(prev.skills.frameworks || [])],
+          tools: [...(prev.skills.tools || [])],
+        };
+
+        combined.forEach((sk) => {
+          const bucket = classifySkillBucket(sk.name, sk.category);
+          const alreadyExists = Object.values(nextSkills).some((arr) =>
+            arr.some((existing) => existing.toLowerCase() === sk.name.toLowerCase())
+          );
+          if (!alreadyExists) {
+            nextSkills[bucket].push(sk.name);
+            addedCount++;
+          }
+        });
+
+        return {
+          ...prev,
+          personal: {
+            ...prev.personal,
+            fullName: prev.personal.fullName || profileData?.full_name || '',
+            email: prev.personal.email || profileData?.email || '',
+            location: prev.personal.location || profileData?.location || '',
+          },
+          summary: prev.summary || profileData?.bio || profileData?.headline || '',
+          skills: nextSkills,
+        };
+      });
+
+      if (addedCount > 0) {
+        toast.success(`Synced ${addedCount} verified & profile skills into your resume!`);
+      } else {
+        toast.success('Profile details & verified skills are already up to date.');
+      }
+    } catch {
+      toast.error('Unable to import verified skills.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleImportLatestResume = async () => {
+    try {
+      setImporting(true);
+      const list = await resumeService.getResumes();
+      const resumesArr = Array.isArray(list) ? list : list?.resumes || [];
+      if (resumesArr.length === 0) {
+        toast.error('No uploaded resume found yet. Upload one on the Resume page first.');
+        return;
+      }
+      const latest = resumesArr[0];
+      const count = mergeParsedResumeIntoBuilder(latest);
+      toast.success(`Imported sections from "${latest.original_name || latest.file_name || 'Latest Resume'}" (${count} skills)`);
+    } catch {
+      toast.error('Failed to import parsed resume.');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   // Save current resume draft to backend
   const handleSaveDraft = async () => {
@@ -105,7 +303,7 @@ export default function ResumeBuilder() {
       setSaving(true);
       await apiClient.post('/resume/builder', { resumeData: resume });
       toast.success('Resume draft saved securely!', { icon: '💾' });
-    } catch (err) {
+    } catch {
       toast.error('Failed to save resume draft');
     } finally {
       setSaving(false);
@@ -178,47 +376,25 @@ export default function ResumeBuilder() {
     }));
   };
 
-  // Add/Remove Projects
-  const addProject = () => {
-    const newItem = {
-      id: `proj-${Date.now()}`,
-      title: 'Project Title',
-      tech: 'React, Node.js, PostgreSQL',
-      link: 'https://github.com/project',
-      description: 'Built a full-stack platform supporting real-time data sync and sub-100ms API response times.',
-    };
-    setResume(prev => ({ ...prev, projects: [...prev.projects, newItem] }));
-  };
-
-  const updateProject = (id, field, value) => {
-    setResume(prev => ({
-      ...prev,
-      projects: prev.projects.map(item => item.id === id ? { ...item, [field]: value } : item),
-    }));
-  };
-
-  const removeProject = (id) => {
-    setResume(prev => ({
-      ...prev,
-      projects: prev.projects.filter(item => item.id !== id),
-    }));
-  };
-
   // Skills handlers
-  const addSkill = (category) => {
-    const text = newSkillInput.text.trim();
-    if (!text) return;
-    const currentList = resume.skills[category] || [];
-    if (!currentList.includes(text)) {
-      setResume(prev => ({
+  const addSkillKeyword = (keyword) => {
+    const clean = String(keyword || '').trim();
+    if (!clean) return;
+    const bucket = classifySkillBucket(clean);
+    setResume((prev) => {
+      const exists = Object.values(prev.skills).some((arr) =>
+        (arr || []).some((s) => s.toLowerCase() === clean.toLowerCase())
+      );
+      if (exists) return prev;
+      return {
         ...prev,
         skills: {
           ...prev.skills,
-          [category]: [...currentList, text],
+          [bucket]: [...(prev.skills[bucket] || []), clean],
         },
-      }));
-    }
-    setNewSkillInput(prev => ({ ...prev, text: '' }));
+      };
+    });
+    toast.success(`Added "${clean}" to ${bucket}`);
   };
 
   const removeSkill = (category, skillToRemove) => {
@@ -231,42 +407,62 @@ export default function ResumeBuilder() {
     }));
   };
 
-  // Handle LinkedIn Auto-Populate
-  const handleLinkedInImport = (data) => {
-    setResume(prev => ({
+  // Projects handlers
+  const addProject = () => {
+    setResume((prev) => ({
       ...prev,
-      personal: {
-        ...prev.personal,
-        fullName: data.full_name || prev.personal.fullName,
-        location: data.location || prev.personal.location,
-        linkedin: data.linkedin_url || prev.personal.linkedin,
-      },
-      summary: data.bio || prev.summary,
-      skills: {
-        ...prev.skills,
-        languages: Array.from(new Set([...prev.skills.languages, ...(data.skills || []).slice(0, 5)])),
-        frameworks: Array.from(new Set([...prev.skills.frameworks, ...(data.skills || []).slice(5, 10)])),
-      },
-      experience: data.experience?.length ? data.experience.map((e, idx) => ({
-        id: `li-exp-${idx}`,
-        title: e.title,
-        company: e.company,
-        location: e.location || 'Remote',
-        startDate: e.start_date || '2022',
-        endDate: e.end_date || 'Present',
-        current: e.current ?? true,
-        bullets: [e.description || 'Contributed to engineering milestones and production reliability.'],
-      })) : prev.experience,
-      education: data.education?.length ? data.education.map((edu, idx) => ({
-        id: `li-edu-${idx}`,
-        degree: edu.degree || 'Degree in Computer Science',
-        school: edu.institution || 'University',
-        location: 'United States',
-        graduationYear: edu.end_year || '2023',
-        gpa: edu.gpa || '3.8',
-      })) : prev.education,
+      projects: [
+        {
+          id: `proj-${Date.now()}`,
+          title: 'New Technical Project',
+          tech: 'React, Node.js, PostgreSQL',
+          link: '',
+          description: 'Built an end-to-end scalable web service with automated testing and CI/CD.',
+        },
+        ...(prev.projects || []),
+      ],
     }));
-    toast.success('Resume fields auto-populated from LinkedIn!', { icon: '💼' });
+  };
+
+  const updateProject = (id, field, value) => {
+    setResume((prev) => ({
+      ...prev,
+      projects: (prev.projects || []).map((p) => (p.id === id ? { ...p, [field]: value } : p)),
+    }));
+  };
+
+  const removeProject = (id) => {
+    setResume((prev) => ({
+      ...prev,
+      projects: (prev.projects || []).filter((p) => p.id !== id),
+    }));
+  };
+
+  const handleTailorResume = async () => {
+    if (!targetRole.trim() && !targetJd.trim()) {
+      toast.error('Enter a target role or paste a job description first.');
+      return;
+    }
+    const tid = toast.loading('Tailoring resume with AI...');
+    try {
+      setTailoring(true);
+      const res = await resumeService.tailorResume({
+        targetRole,
+        jobDescription: targetJd,
+        summary: resume.summary,
+        skills: resume.skills,
+        experience: resume.experience,
+      });
+      setTailorResult(res);
+      toast.success(
+        `Tailoring ready (${res?.engine === 'gemini' ? 'Gemini AI' : 'Smart Engine'})!`,
+        { id: tid }
+      );
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to tailor resume', { id: tid });
+    } finally {
+      setTailoring(false);
+    }
   };
 
   // Trigger Print to PDF
@@ -277,7 +473,6 @@ export default function ResumeBuilder() {
   // Real-Time ATS Score Calculation
   const atsAnalysis = useMemo(() => {
     let score = 0;
-    const tips = [];
     const checks = [];
 
     // 1. Contact info check (Max 25 pts)
@@ -371,20 +566,9 @@ export default function ResumeBuilder() {
 
   return (
     <div className="space-y-6 pb-20">
-      {/* LinkedIn Import Modal */}
-      <LinkedInImportModal
-        isOpen={isLinkedInModalOpen}
-        onClose={() => setIsLinkedInModalOpen(false)}
-        onImportSuccess={handleLinkedInImport}
-      />
-
       {/* Top Banner & Control Bar */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl relative overflow-hidden print:hidden">
         <div className="space-y-1 relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
-            <Sparkles className="h-3.5 w-3.5" />
-            ATS Compliant Format Engine
-          </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             Interactive Resume Builder
           </h1>
@@ -394,13 +578,33 @@ export default function ResumeBuilder() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 relative z-10 w-full sm:w-auto">
-          {/* LinkedIn Import Button */}
           <button
-            onClick={() => setIsLinkedInModalOpen(true)}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0077b5] hover:bg-[#006097] text-white text-xs font-bold shadow-md shadow-blue-500/20 transition"
+            type="button"
+            onClick={handleImportVerifiedSkills}
+            disabled={importing}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-semibold border border-emerald-500/30 transition cursor-pointer disabled:opacity-50"
           >
-            <LinkedInIcon className="h-4 w-4 text-white" />
-            Import LinkedIn
+            <Award className="h-3.5 w-3.5" />
+            <span>Import Verified Skills</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleImportLatestResume}
+            disabled={importing}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition cursor-pointer disabled:opacity-50"
+          >
+            <FileText className="h-3.5 w-3.5 text-indigo-400" />
+            <span>Import Parsed Resume</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTailorOpen((prev) => !prev)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold border border-amber-500/30 transition cursor-pointer"
+          >
+            <Target className="h-3.5 w-3.5" />
+            <span>AI Job Tailor</span>
           </button>
 
           {/* Save Draft */}
@@ -428,6 +632,99 @@ export default function ResumeBuilder() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 print:block">
         {/* Left Column: Form Section Editor (7 cols) */}
         <div className="lg:col-span-7 space-y-6 print:hidden">
+          {tailorOpen && (
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-indigo-950/70 via-slate-900 to-slate-900 border border-indigo-500/30 shadow-lg space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-amber-400" />
+                  <h3 className="text-sm font-bold text-white">AI Target Role & JD Tailorer</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTailorOpen(false)}
+                  className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-1">
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Target Role</label>
+                  <input
+                    type="text"
+                    value={targetRole}
+                    onChange={(e) => setTargetRole(e.target.value)}
+                    placeholder="e.g., Backend Engineer"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-700 bg-slate-950 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Job Description Snippet (optional)</label>
+                  <input
+                    type="text"
+                    value={targetJd}
+                    onChange={(e) => setTargetJd(e.target.value)}
+                    placeholder="Paste key stack or requirements from the job posting..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-700 bg-slate-950 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={handleTailorResume}
+                  disabled={tailoring}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span>{tailoring ? 'Tailoring...' : 'Generate Tailored Summary & Keywords'}</span>
+                </button>
+              </div>
+
+              {tailorResult && (
+                <div className="pt-3 border-t border-slate-800 space-y-3 text-xs">
+                  {tailorResult.tailoredSummary && (
+                    <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-indigo-300">Suggested Tailored Summary</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResume((prev) => ({ ...prev, summary: tailorResult.tailoredSummary }));
+                            toast.success('Applied tailored summary!');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Apply to Summary
+                        </button>
+                      </div>
+                      <p className="text-slate-300 leading-relaxed">{tailorResult.tailoredSummary}</p>
+                    </div>
+                  )}
+                  {Array.isArray(tailorResult.recommendedKeywords) && tailorResult.recommendedKeywords.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-400 block">
+                        Click to add missing high-signal ATS keywords:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {tailorResult.recommendedKeywords.map((kw) => (
+                          <button
+                            key={kw}
+                            type="button"
+                            onClick={() => addSkillKeyword(kw)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            {kw}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {/* Personal & Contact Section */}
           <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -506,14 +803,38 @@ export default function ResumeBuilder() {
 
           {/* Professional Summary */}
           <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-500 text-xs">2</span>
                 Professional Summary
               </h3>
-              <span className="text-[11px] text-slate-400">
-                {resume.summary.split(/\s+/).filter(Boolean).length} words
-              </span>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={!resume.summary.trim()}
+                  onClick={async () => {
+                    const tid = toast.loading('Enhancing summary with AI...');
+                    try {
+                      const res = await resumeService.improveResumeText(resume.summary, 'summary');
+                      if (res?.improved) {
+                        setResume(prev => ({ ...prev, summary: res.improved }));
+                        toast.success('Summary enhanced!', { id: tid });
+                      } else {
+                        toast.dismiss(tid);
+                      }
+                    } catch {
+                      toast.error('Failed to enhance summary', { id: tid });
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 px-2.5 py-1 text-[11px] font-semibold text-indigo-400 transition cursor-pointer disabled:opacity-40"
+                >
+                  <Wand2 className="h-3 w-3" />
+                  <span>Enhance with AI</span>
+                </button>
+                <span className="text-[11px] text-slate-400">
+                  {resume.summary.split(/\s+/).filter(Boolean).length} words
+                </span>
+              </div>
             </div>
             <textarea
               rows={3}
@@ -592,14 +913,136 @@ export default function ResumeBuilder() {
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      Impact Bullets (use action verbs and measurable % or metrics)
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Impact Bullets (use action verbs and measurable % or metrics)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!(exp.bullets || []).join(' ').trim()}
+                        onClick={async () => {
+                          const raw = (exp.bullets || []).filter(Boolean).join('\n');
+                          if (!raw.trim()) return;
+                          const tid = toast.loading('Enhancing bullets with AI...');
+                          try {
+                            const res = await resumeService.improveResumeText(raw, 'experience');
+                            if (res?.improved) {
+                              const nextBullets = res.improved
+                                .split('\n')
+                                .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+                                .filter(Boolean);
+                              updateExperience(exp.id, 'bullets', nextBullets);
+                              toast.success('Bullets enhanced with AI!', { id: tid });
+                            } else {
+                              toast.dismiss(tid);
+                            }
+                          } catch {
+                            toast.error('Failed to enhance bullets', { id: tid });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-semibold text-indigo-400 transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Wand2 className="h-3 w-3" />
+                        <span>Enhance Bullets</span>
+                      </button>
+                    </div>
                     <textarea
                       rows={2}
                       value={(exp.bullets || []).join('\n')}
                       onChange={(e) => updateExperience(exp.id, 'bullets', e.target.value.split('\n'))}
                       placeholder="• Engineered automated CI/CD pipeline reducing deployment time by 40%&#10;• Spearheaded microservices refactor"
+                      className="w-full mt-1 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white leading-relaxed"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Projects Section */}
+          <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Code2 className="h-4 w-4 text-cyan-500" />
+                Technical Projects ({(resume.projects || []).length})
+              </h3>
+              <button
+                type="button"
+                onClick={addProject}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-xs font-semibold hover:bg-indigo-100 transition cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Project
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {(resume.projects || []).map((proj, idx) => (
+                <div
+                  key={proj.id || idx}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-cyan-600 dark:text-cyan-400">
+                      Project #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeProject(proj.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={proj.title || proj.name || ''}
+                      onChange={(e) => updateProject(proj.id, 'title', e.target.value)}
+                      placeholder="Project Title"
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={proj.tech || proj.techStack || ''}
+                      onChange={(e) => updateProject(proj.id, 'tech', e.target.value)}
+                      placeholder="Tech Stack (e.g. React, FastAPI, Docker)"
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-slate-500">Impact Description</label>
+                      <button
+                        type="button"
+                        disabled={!(proj.description || '').trim()}
+                        onClick={async () => {
+                          const tid = toast.loading('Enhancing project impact with AI...');
+                          try {
+                            const res = await resumeService.improveResumeText(proj.description, 'project');
+                            if (res?.improved) {
+                              updateProject(proj.id, 'description', res.improved);
+                              toast.success('Project summary enhanced!', { id: tid });
+                            } else {
+                              toast.dismiss(tid);
+                            }
+                          } catch {
+                            toast.error('Failed to enhance project description', { id: tid });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-semibold text-indigo-400 transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Wand2 className="h-3 w-3" />
+                        <span>Rewrite with AI</span>
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={proj.description || ''}
+                      onChange={(e) => updateProject(proj.id, 'description', e.target.value)}
+                      placeholder="Describe architecture, problem solved, and measurable outcomes..."
                       className="w-full mt-1 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white leading-relaxed"
                     />
                   </div>
@@ -809,19 +1252,78 @@ export default function ResumeBuilder() {
             </div>
           </div>
 
+          {/* Template Switcher Bar */}
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5 print:hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <LayoutTemplate className="h-3.5 w-3.5 text-indigo-500" />
+                ATS Resume Template
+              </span>
+              <span className="text-[11px] text-slate-400 capitalize">{resume.template || 'modern'} layout</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {RESUME_TEMPLATES.map((tpl) => {
+                const active = (resume.template || 'modern') === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setResume((prev) => ({ ...prev, template: tpl.id }))}
+                    className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold truncate">{tpl.label}</div>
+                    <div className="text-[10px] opacity-75 truncate">{tpl.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Clean Printable ATS Resume Preview Document */}
-          <div className="p-8 rounded-3xl bg-white text-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl space-y-6 print:p-0 print:border-none print:shadow-none">
+          <div
+            className={`rounded-3xl bg-white text-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl print:p-0 print:border-none print:shadow-none ${
+              resume.template === 'compact'
+                ? 'p-6 space-y-3.5 text-[11px]'
+                : resume.template === 'classic'
+                ? 'p-8 space-y-5 font-serif'
+                : 'p-8 space-y-6'
+            }`}
+          >
             {/* Document Header */}
-            <div className="text-center space-y-1.5 border-b border-slate-200 pb-5">
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                {resume.personal.fullName || 'Candidate Name'}
-              </h2>
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-600 font-medium">
-                {resume.personal.location && <span>{resume.personal.location}</span>}
-                {resume.personal.email && <span>• {resume.personal.email}</span>}
-                {resume.personal.phone && <span>• {resume.personal.phone}</span>}
+            <div
+              className={`space-y-1.5 pb-4 ${
+                resume.template === 'classic'
+                  ? 'text-center border-b-2 border-slate-900'
+                  : resume.template === 'compact'
+                  ? 'flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-indigo-600 text-left'
+                  : 'text-left border-b border-indigo-200 pl-3 border-l-4 border-l-indigo-600'
+              }`}
+            >
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                  {resume.personal.fullName || 'Candidate Name'}
+                </h2>
+                <div
+                  className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 font-medium ${
+                    resume.template === 'classic' ? 'justify-center' : 'justify-start'
+                  }`}
+                >
+                  {resume.personal.location && <span>{resume.personal.location}</span>}
+                  {resume.personal.email && <span>• {resume.personal.email}</span>}
+                  {resume.personal.phone && <span>• {resume.personal.phone}</span>}
+                </div>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-blue-600 font-medium">
+              <div
+                className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium ${
+                  resume.template === 'classic'
+                    ? 'justify-center text-slate-700'
+                    : 'justify-start text-indigo-700'
+                }`}
+              >
                 {resume.personal.linkedin && <span>{resume.personal.linkedin}</span>}
                 {resume.personal.github && <span>• {resume.personal.github}</span>}
               </div>
@@ -913,8 +1415,8 @@ export default function ResumeBuilder() {
                     {resume.projects.map((proj, i) => (
                       <div key={i} className="text-xs space-y-0.5">
                         <div className="font-bold text-slate-900 flex justify-between">
-                          <span>{proj.title}</span>
-                          <span className="text-[11px] font-normal text-slate-500">{proj.tech}</span>
+                          <span>{proj.title || proj.name}</span>
+                          <span className="text-[11px] font-normal text-slate-500">{proj.tech || proj.techStack}</span>
                         </div>
                         <p className="text-slate-700 leading-relaxed">{proj.description}</p>
                       </div>

@@ -1,21 +1,26 @@
+import { useState } from 'react';
 import Logo from '../components/common/Logo';
+import UserAvatar from '../components/common/UserAvatar';
 import { Outlet, Link, NavLink, useNavigate } from 'react-router-dom';
-import { Compass, Sparkles, ArrowUpRight, LogOut, User, Building, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, LogOut, User, Building, ShieldCheck, Sun, Moon, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { APP_NAME, APP_TAGLINE } from '../utils/constants';
+
+const CURRENT_YEAR = new Date().getFullYear();
 
 export default function RootLayout() {
   const { user, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const userRole = (user?.role || '').toUpperCase();
 
   // Navigation sets by role
   const guestNav = [
     { label: 'Overview', to: '/' },
-    { label: 'Explore Careers', to: '/careers' },
-    { label: 'Skills Catalog', to: '/skills' },
+    { label: 'Explore Careers', to: '/catalog/careers' },
+    { label: 'Skills Catalog', to: '/catalog/skills' },
   ];
 
   const studentNav = [
@@ -86,7 +91,17 @@ export default function RootLayout() {
           </nav>
 
           {/* User Auth Action Center */}
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="p-2 rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-900 border border-slate-800/80 transition cursor-pointer"
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
+            </button>
+
             {user ? (
               <div className="flex items-center space-x-3">
                 <Link
@@ -97,6 +112,13 @@ export default function RootLayout() {
                     <Building className="w-3.5 h-3.5 text-purple-400" />
                   ) : userRole === 'ADMIN' ? (
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : user?.avatarUrl || user?.profile?.avatar_url ? (
+                    <UserAvatar
+                      src={user?.avatarUrl || user?.profile?.avatar_url}
+                      name={user?.fullName}
+                      email={user?.email}
+                      size="xs"
+                    />
                   ) : (
                     <User className="w-3.5 h-3.5 text-indigo-400" />
                   )}
@@ -125,15 +147,58 @@ export default function RootLayout() {
                 </Link>
                 <Link
                   to="/register"
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition flex items-center gap-1"
+                  className="hidden sm:flex px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition items-center gap-1"
                 >
                   Get Started
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </Link>
               </>
             )}
+
+            {/* Mobile Nav Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+              className="md:hidden p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800/80 transition cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-800/80 bg-slate-950/95 backdrop-blur-md px-4 py-3 space-y-1.5">
+            {activeNav.map((item) => (
+              <NavLink
+                key={`mobile-${item.to}`}
+                to={item.to}
+                onClick={() => setMobileMenuOpen(false)}
+                className={({ isActive }) =>
+                  `block px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-900'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+            {!user && (
+              <Link
+                to="/register"
+                onClick={() => setMobileMenuOpen(false)}
+                className="sm:hidden mt-2 flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white"
+              >
+                <span>Get Started Free</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Main Content Area */}
@@ -141,10 +206,153 @@ export default function RootLayout() {
         <Outlet />
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-5 text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center">
-          <span>🤖 2026 CareerPilot AI © All rights reserved</span>
+      {/* Real-World Structured Footer */}
+      <footer className="border-t border-slate-800 bg-slate-900/70 text-xs text-slate-400">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 pb-8 border-b border-slate-800/80">
+            {/* Brand Summary */}
+            <div className="lg:col-span-5 space-y-3">
+              <Link to="/" className="inline-flex items-center">
+                <Logo className="h-7 w-auto" />
+              </Link>
+              <p className="text-xs text-slate-400 leading-relaxed max-w-sm">
+                Career intelligence workspace for resume optimization, adaptive skill verification,
+                structured learning roadmaps, mock interviews, and semantic job matching.
+              </p>
+            </div>
+
+            {/* Platform Links */}
+            <div className="lg:col-span-2 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-100 uppercase tracking-wider">
+                Platform
+              </h3>
+              <ul className="space-y-2">
+                <li>
+                  <Link to="/careers" className="hover:text-indigo-400 transition-colors">
+                    Explore Careers
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/skills" className="hover:text-indigo-400 transition-colors">
+                    Skill Gap Analysis
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/assessments" className="hover:text-indigo-400 transition-colors">
+                    Skill Assessments
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/roadmap" className="hover:text-indigo-400 transition-colors">
+                    Learning Roadmaps
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            {/* Tools Links */}
+            <div className="lg:col-span-3 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-100 uppercase tracking-wider">
+                Career Tools
+              </h3>
+              <ul className="space-y-2">
+                <li>
+                  <Link to="/resume" className="hover:text-indigo-400 transition-colors">
+                    Resume Analysis
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/resume-builder" className="hover:text-indigo-400 transition-colors">
+                    Resume Builder
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/interviews" className="hover:text-indigo-400 transition-colors">
+                    Mock Interviews
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/jobs" className="hover:text-indigo-400 transition-colors">
+                    Matched Tech Jobs
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            {/* Account Links */}
+            <div className="lg:col-span-2 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-100 uppercase tracking-wider">
+                Account
+              </h3>
+              <ul className="space-y-2">
+                {user ? (
+                  <>
+                    <li>
+                      <Link
+                        to={
+                          userRole === 'RECRUITER'
+                            ? '/recruiter/dashboard'
+                            : userRole === 'ADMIN'
+                            ? '/admin/dashboard'
+                            : '/dashboard'
+                        }
+                        className="hover:text-indigo-400 transition-colors"
+                      >
+                        Dashboard
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/profile" className="hover:text-indigo-400 transition-colors">
+                        My Profile
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/settings" className="hover:text-indigo-400 transition-colors">
+                        Settings
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/assistant" className="hover:text-indigo-400 transition-colors">
+                        Career Assistant
+                      </Link>
+                    </li>
+                  </>
+                ) : (
+                  <>
+                    <li>
+                      <Link to="/register" className="hover:text-indigo-400 transition-colors">
+                        Create Account
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/login" className="hover:text-indigo-400 transition-colors">
+                        Sign In
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/forgot-password" className="hover:text-indigo-400 transition-colors">
+                        Reset Password
+                      </Link>
+                    </li>
+                  </>
+                )}
+              </ul>
+            </div>
+          </div>
+
+          {/* Bottom Legal & Location Bar */}
+          <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
+            <span>© {CURRENT_YEAR} CareerPilot AI. All rights reserved.</span>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link to="/privacy" className="hover:text-indigo-400 transition-colors">
+                Privacy Policy
+              </Link>
+              <Link to="/terms" className="hover:text-indigo-400 transition-colors">
+                Terms of Service
+              </Link>
+              <span>Built for Software, Data &amp; AI Careers across India</span>
+            </div>
+          </div>
         </div>
       </footer>
     </div>

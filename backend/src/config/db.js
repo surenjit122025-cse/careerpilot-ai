@@ -1,25 +1,46 @@
 import pkg from 'pg';
 const { Pool } = pkg;
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import bcrypt from 'bcrypt';
 import { config } from './env.js';
 import { logger } from '../utils/logger.js';
 import { SEED_SKILLS, SEED_CAREER_ROLES, SEED_ROLE_SKILLS, SEED_SKILL_PREREQUISITES } from './seedData.js';
 import { SEED_JOBS } from './seedJobs.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const STORE_DIR = path.resolve(__dirname, '../../data');
+const STORE_FILE = path.join(STORE_DIR, 'store.json');
+const isDiskPersistenceEnabled = () => process.env.NODE_ENV !== 'test';
+
 let isPostgresConnected = false;
 let hasLoggedFallback = false;
+let hasLoadedSnapshot = false;
 
-export const pool = new Pool({
-  host: config.db.host,
-  port: config.db.port,
-  user: config.db.user,
-  password: config.db.password,
-  database: config.db.database,
-  max: config.db.max,
-  idleTimeoutMillis: config.db.idleTimeoutMillis,
-  connectionTimeoutMillis: config.db.connectionTimeoutMillis,
-});
+const poolConfig = config.db.connectionString
+  ? {
+      connectionString: config.db.connectionString,
+      ...(config.db.ssl ? { ssl: { rejectUnauthorized: false } } : {}),
+      max: config.db.max,
+      idleTimeoutMillis: config.db.idleTimeoutMillis,
+      connectionTimeoutMillis: config.db.connectionTimeoutMillis,
+    }
+  : {
+      host: config.db.host,
+      port: config.db.port,
+      user: config.db.user,
+      password: config.db.password,
+      database: config.db.database,
+      ...(config.db.ssl ? { ssl: { rejectUnauthorized: false } } : {}),
+      max: config.db.max,
+      idleTimeoutMillis: config.db.idleTimeoutMillis,
+      connectionTimeoutMillis: config.db.connectionTimeoutMillis,
+    };
+
+export const pool = new Pool(poolConfig);
 
 pool.on('error', (err) => {
   logger.error('Unexpected error on idle PostgreSQL client', { error: err.message });
@@ -28,18 +49,21 @@ pool.on('error', (err) => {
 /**
  * In-memory fallback stores for offline/testing mode
  */
-const inMemoryUsers = [
-  {
-    id: 'c0000001-0000-0000-0000-000000000001',
-    email: 'admin@careerpilot.ai',
-    password_hash: bcrypt.hashSync('Admin@12345', 10),
-    role: 'ADMIN',
-    is_active: true,
-    is_verified: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
+const inMemoryUsers =
+  process.env.NODE_ENV !== 'production' || process.env.ADMIN_SEED_PASSWORD
+    ? [
+        {
+          id: 'c0000001-0000-0000-0000-000000000001',
+          email: process.env.ADMIN_SEED_EMAIL || 'admin@careerpilot.ai',
+          password_hash: bcrypt.hashSync(process.env.ADMIN_SEED_PASSWORD || 'Admin@12345', 10),
+          role: 'ADMIN',
+          is_active: true,
+          is_verified: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ]
+    : [];
 const inMemoryStudentProfiles = [];
 const inMemoryStudentSkills = [];
 const inMemoryRecruiterProfiles = [];
@@ -53,12 +77,13 @@ if (inMemoryCompanies.length === 0) {
     logo_url: 'https://images.unsplash.com/photo-1549923746-c502d488b3ea?w=128&auto=format&fit=crop&q=80',
     description: 'Pioneering intelligent workflow infrastructure for modern engineering organizations.',
     company_size: '250-500 employees',
-    location: 'San Francisco, CA & Remote',
+    location: 'Bengaluru, Karnataka, India',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   });
 }
 const inMemoryPasswordResets = [];
+const inMemoryEmailOtps = [];
 const inMemoryResumes = [];
 const inMemoryResumeAnalysis = [];
 const inMemoryCareerRecommendations = [];
@@ -134,6 +159,115 @@ const inMemoryNotificationPreferences = [];
 const inMemoryCareerReadinessHistory = [];
 const inMemorySkillProgressHistory = [];
 
+const FALLBACK_COLLECTIONS = {
+  users: inMemoryUsers,
+  studentProfiles: inMemoryStudentProfiles,
+  studentSkills: inMemoryStudentSkills,
+  recruiterProfiles: inMemoryRecruiterProfiles,
+  companies: inMemoryCompanies,
+  passwordResets: inMemoryPasswordResets,
+  emailOtps: inMemoryEmailOtps,
+  resumes: inMemoryResumes,
+  resumeAnalysis: inMemoryResumeAnalysis,
+  careerRecommendations: inMemoryCareerRecommendations,
+  skillGaps: inMemorySkillGaps,
+  learningRoadmaps: inMemoryLearningRoadmaps,
+  roadmapItems: inMemoryRoadmapItems,
+  skillAssessments: inMemorySkillAssessments,
+  assessmentQuestions: inMemoryAssessmentQuestions,
+  assessmentAnswers: inMemoryAssessmentAnswers,
+  projects: inMemoryProjects,
+  jobs: inMemoryJobs,
+  jobSkills: inMemoryJobSkills,
+  jobApplications: inMemoryJobApplications,
+  mockInterviews: inMemoryMockInterviews,
+  interviewQARecords: inMemoryInterviewQARecords,
+  aiConversations: inMemoryAIConversations,
+  aiMessages: inMemoryAIMessages,
+  skills: inMemorySkills,
+  careerRoles: inMemoryCareerRoles,
+  contentModeration: inMemoryContentModeration,
+  notifications: inMemoryNotifications,
+  notificationPreferences: inMemoryNotificationPreferences,
+  careerReadinessHistory: inMemoryCareerReadinessHistory,
+  skillProgressHistory: inMemorySkillProgressHistory,
+};
+
+const SEEDED_MERGE_COLLECTIONS = new Set(['jobs', 'jobSkills', 'skills', 'careerRoles', 'companies', 'users']);
+
+let persistTimer = null;
+let persistQueue = Promise.resolve();
+
+function mergeCollection(targetArray, savedItems, mergeById = false) {
+  if (!Array.isArray(savedItems)) return;
+  if (!mergeById) {
+    targetArray.splice(0, targetArray.length, ...savedItems);
+    return;
+  }
+  const existingIds = new Set(targetArray.map((item) => item.id).filter(Boolean));
+  savedItems.forEach((item) => {
+    if (item && item.id && existingIds.has(item.id)) {
+      const idx = targetArray.findIndex((t) => t.id === item.id);
+      if (idx !== -1) targetArray[idx] = { ...targetArray[idx], ...item };
+    } else if (item) {
+      targetArray.push(item);
+    }
+  });
+}
+
+function ensureFallbackStoreLoaded() {
+  if (hasLoadedSnapshot || !isDiskPersistenceEnabled() || isPostgresConnected) return;
+  hasLoadedSnapshot = true;
+  try {
+    if (!fs.existsSync(STORE_FILE)) return;
+    const raw = fs.readFileSync(STORE_FILE, 'utf8');
+    if (!raw.trim()) return;
+    const parsed = JSON.parse(raw);
+    for (const [key, arr] of Object.entries(FALLBACK_COLLECTIONS)) {
+      if (parsed[key]) {
+        mergeCollection(arr, parsed[key], SEEDED_MERGE_COLLECTIONS.has(key));
+      }
+    }
+    logger.info('Loaded persistent local store snapshot', { file: STORE_FILE });
+  } catch (err) {
+    logger.warn('Could not load local store snapshot; starting with seed defaults', { error: err.message });
+  }
+}
+
+export async function persistFallbackStoreNow() {
+  if (!isDiskPersistenceEnabled() || isPostgresConnected) return;
+  const snapshot = {};
+  for (const [key, arr] of Object.entries(FALLBACK_COLLECTIONS)) {
+    snapshot[key] = arr;
+  }
+  const serialized = JSON.stringify(snapshot);
+  const tmpFile = `${STORE_FILE}.${process.pid}.tmp`;
+
+  persistQueue = persistQueue
+    .then(async () => {
+      await fs.promises.mkdir(STORE_DIR, { recursive: true });
+      await fs.promises.writeFile(tmpFile, serialized, 'utf8');
+      await fs.promises.rename(tmpFile, STORE_FILE);
+    })
+    .catch((err) => {
+      logger.warn('Failed to persist local store snapshot', { error: err.message });
+    });
+
+  return persistQueue;
+}
+
+function scheduleDiskPersist() {
+  if (!isDiskPersistenceEnabled() || isPostgresConnected) return;
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void persistFallbackStoreNow();
+  }, 100);
+  if (typeof persistTimer.unref === 'function') {
+    persistTimer.unref();
+  }
+}
+
 /**
  * Checks connection to PostgreSQL
  */
@@ -150,10 +284,14 @@ export async function testConnection() {
     return { connected: true, details: result.rows[0] };
   } catch (error) {
     isPostgresConnected = false;
+    ensureFallbackStoreLoaded();
     if (!hasLoggedFallback) {
-      logger.warn('PostgreSQL connection unavailable. Operating in resilient seed-store fallback mode.', {
-        reason: error.message,
-      });
+      logger.warn(
+        isDiskPersistenceEnabled()
+          ? 'PostgreSQL connection unavailable. Operating in persistent local store mode (backend/data/store.json).'
+          : 'PostgreSQL connection unavailable. Operating in resilient seed-store fallback mode.',
+        { reason: error.message }
+      );
       hasLoggedFallback = true;
     }
     return { connected: false, error: error.message };
@@ -162,7 +300,7 @@ export async function testConnection() {
 
 /**
  * Resilient query executor that performs SQL query on PostgreSQL
- * or falls back to in-memory store when offline.
+ * or falls back to persistent local / in-memory store when offline.
  */
 export async function query(text, params = []) {
   if (isPostgresConnected) {
@@ -174,8 +312,19 @@ export async function query(text, params = []) {
     }
   }
 
-  // Fallback simulator for offline/sandbox testing
-  return executeFallbackQuery(text, params);
+  ensureFallbackStoreLoaded();
+  const prevProfileCount = inMemoryStudentProfiles.length;
+  const result = executeFallbackQuery(text, params);
+  const norm = text.toLowerCase().trimStart();
+  if (
+    norm.startsWith('insert') ||
+    norm.startsWith('update') ||
+    norm.startsWith('delete') ||
+    inMemoryStudentProfiles.length !== prevProfileCount
+  ) {
+    scheduleDiskPersist();
+  }
+  return result;
 }
 
 /**
@@ -257,8 +406,13 @@ function executeFallbackQuery(text, params) {
   // 4b. UPDATE users SET ...
   if (normalized.startsWith('update users') && !normalized.startsWith('update users set password_hash')) {
     const id = params[params.length - 1];
-    const user = inMemoryUsers.find(u => u.id === id);
+    const user = inMemoryUsers.find(u => u.id === id || u.email.toLowerCase() === String(id || '').toLowerCase());
     if (user) {
+      if (normalized.includes('is_verified = true')) {
+        user.is_verified = true;
+      } else if (normalized.includes('is_verified = $1') && params[0] !== undefined) {
+        user.is_verified = Boolean(params[0]);
+      }
       if (normalized.includes('is_active') && params[0] !== undefined) user.is_active = params[0];
       if (normalized.includes('role') && params[1] !== undefined) user.role = params[1];
       user.updated_at = new Date().toISOString();
@@ -284,6 +438,9 @@ function executeFallbackQuery(text, params) {
       id: crypto.randomUUID(),
       user_id: params[0],
       full_name: params[1],
+      headline: null,
+      bio: null,
+      avatar_url: null,
       education_level: params[2] || null,
       location: null,
       college: null,
@@ -583,6 +740,70 @@ function executeFallbackQuery(text, params) {
     return { rowCount: initialLen - inMemoryPasswordResets.length };
   }
 
+  // 12b. EMAIL OTPS (CREATE / INSERT / SELECT / UPDATE / DELETE)
+  if (normalized.startsWith('create table if not exists email_otps')) {
+    return { rows: [] };
+  }
+
+  if (normalized.startsWith('insert into email_otps')) {
+    const otpRecord = {
+      id: crypto.randomUUID(),
+      email: (params[0] || '').toLowerCase().trim(),
+      otp_hash: params[1],
+      purpose: params[2] || 'LOGIN',
+      expires_at: params[3],
+      attempts: parseInt(params[4] ?? 0, 10),
+      max_attempts: parseInt(params[5] ?? 5, 10),
+      created_at: new Date().toISOString(),
+    };
+    inMemoryEmailOtps.push(otpRecord);
+    return { rows: [{ ...otpRecord }] };
+  }
+
+  if (normalized.includes('from email_otps') && !normalized.startsWith('delete')) {
+    const email = (params[0] || '').toLowerCase().trim();
+    const purpose = params[1];
+    const matched = inMemoryEmailOtps
+      .filter(r => r.email === email && (!purpose || r.purpose === purpose))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return { rows: matched.map(r => ({ ...r })) };
+  }
+
+  if (normalized.startsWith('update email_otps set attempts')) {
+    const attempts = parseInt(params[0], 10);
+    const id = params[1];
+    const rec = inMemoryEmailOtps.find(r => r.id === id);
+    if (rec) {
+      rec.attempts = attempts;
+      return { rows: [{ ...rec }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  }
+
+  if (normalized.startsWith('delete from email_otps')) {
+    const initialLen = inMemoryEmailOtps.length;
+    if (normalized.includes('where id = $1')) {
+      const id = params[0];
+      for (let i = inMemoryEmailOtps.length - 1; i >= 0; i--) {
+        if (inMemoryEmailOtps[i].id === id) inMemoryEmailOtps.splice(i, 1);
+      }
+    } else if (normalized.includes('email = $1') && normalized.includes('purpose = $2')) {
+      const email = (params[0] || '').toLowerCase().trim();
+      const purpose = params[1];
+      for (let i = inMemoryEmailOtps.length - 1; i >= 0; i--) {
+        if (inMemoryEmailOtps[i].email === email && inMemoryEmailOtps[i].purpose === purpose) {
+          inMemoryEmailOtps.splice(i, 1);
+        }
+      }
+    } else if (normalized.includes('email = $1')) {
+      const email = (params[0] || '').toLowerCase().trim();
+      for (let i = inMemoryEmailOtps.length - 1; i >= 0; i--) {
+        if (inMemoryEmailOtps[i].email === email) inMemoryEmailOtps.splice(i, 1);
+      }
+    }
+    return { rowCount: initialLen - inMemoryEmailOtps.length };
+  }
+
   // --- STUDENT SKILLS (Phase 4) ---
 
   // 13. SELECT ... FROM student_skills ss JOIN skills s ON ss.skill_id = s.id WHERE ss.student_profile_id = $1
@@ -590,15 +811,22 @@ function executeFallbackQuery(text, params) {
     const profileId = params[0];
     const list = inMemoryStudentSkills.filter(ss => ss.student_profile_id === profileId);
     const rows = list.map(ss => {
-      const skill = SEED_SKILLS.find(s => s.id === ss.skill_id) || {};
+      const skill =
+        inMemorySkills.find(s => s.id === ss.skill_id) ||
+        SEED_SKILLS.find(s => s.id === ss.skill_id) ||
+        {};
       return {
         id: ss.id,
         skillId: ss.skill_id,
+        skill_id: ss.skill_id,
         name: skill.name || 'Unknown',
+        skill_name: skill.name || 'Unknown',
         category: skill.category || 'General',
         proficiencyLevel: ss.proficiency_level,
+        proficiency_level: ss.proficiency_level,
         verified: ss.verified || false,
         createdAt: ss.created_at,
+        created_at: ss.created_at,
       };
     });
     return { rows };
@@ -1643,6 +1871,10 @@ function executeFallbackQuery(text, params) {
         assessment.passed = Boolean(params[2]);
         assessment.proficiency_awarded = params[3];
         assessment.time_taken_seconds = parseInt(params[4] || 0, 10);
+        if (params.length >= 8) {
+          assessment.total_questions = parseInt(params[5] || assessment.total_questions || 0, 10);
+          assessment.correct_answers = parseInt(params[6] || 0, 10);
+        }
       }
       assessment.updated_at = new Date().toISOString();
       return { rows: [{ ...assessment }], rowCount: 1 };
@@ -2284,10 +2516,16 @@ function executeFallbackQuery(text, params) {
 
 
 export function getDatabaseStatus() {
+  const diskEnabled = isDiskPersistenceEnabled();
   return {
     connected: isPostgresConnected,
-    mode: isPostgresConnected ? 'PostgreSQL 16' : 'Resilient In-Memory Schema Mode',
+    mode: isPostgresConnected
+      ? 'PostgreSQL 16'
+      : diskEnabled
+      ? 'Persistent Local Store Mode'
+      : 'Resilient In-Memory Schema Mode',
     host: config.db.host,
     database: config.db.database,
+    persistedFile: !isPostgresConnected && diskEnabled ? STORE_FILE : null,
   };
 }

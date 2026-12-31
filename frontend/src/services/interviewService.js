@@ -48,4 +48,12 @@ export const interviewService = {
     const res = await apiClient.delete(`/interviews/${interviewId}`);
     return res.data?.data;
   },
+
+  /**
+   * Request AI code complexity & quality review for technical interview scratchpad
+   */
+  reviewCode: async (interviewId, payload) => {
+    const res = await apiClient.post(`/interviews/${interviewId}/code-review`, payload);
+    return res.data?.data;
+  },
 };

@@ -1,17 +1,32 @@
 import { useState } from 'react';
-import { Briefcase, MapPin, DollarSign, Bookmark, ArrowRight, Check, ExternalLink } from 'lucide-react';
+import { Briefcase, MapPin, Bookmark, ArrowRight, Check, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import CompanyLogo from '../common/CompanyLogo';
+import JobApplicationModal from '../jobs/JobApplicationModal';
+import { applicationService } from '../../services/applicationService';
 
 export default function RecommendedJobsCard({ jobs = [] }) {
   const [savedJobs, setSavedJobs] = useState({});
   const [appliedJobs, setAppliedJobs] = useState({});
+  const [applyModalJob, setApplyModalJob] = useState(null);
 
-  const handleToggleSave = (jobId, title) => {
-    const next = !savedJobs[jobId];
-    setSavedJobs((prev) => ({ ...prev, [jobId]: next }));
+  const handleToggleSave = async (job) => {
+    const current = savedJobs[job.id] ?? Boolean(job.isSaved);
+    const next = !current;
+    setSavedJobs((prev) => ({ ...prev, [job.id]: next }));
     if (next) {
-      toast.success(`Saved "${title}" to your job tracker!`, {
+      try {
+        await applicationService.createApplication({
+          job_id: job.id,
+          company_name: job.company_name || job.company,
+          role_title: job.title,
+          location: job.location || 'India',
+          salary_range: job.salary || null,
+          status: 'SAVED',
+        });
+      } catch {}
+      toast.success(`Saved "${job.title}" to your job tracker!`, {
         style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155', fontSize: '12px' },
       });
     } else {
@@ -22,10 +37,17 @@ export default function RecommendedJobsCard({ jobs = [] }) {
     }
   };
 
-  const handleQuickApply = (jobId, company) => {
-    setAppliedJobs((prev) => ({ ...prev, [jobId]: true }));
-    toast.success(`Application submitted to ${company}! Track in Applications tab.`, {
-      style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155', fontSize: '12px' },
+  const handleOpenApplyModal = (job) => {
+    setApplyModalJob({
+      ...job,
+      company_name: job.company_name || job.company,
+      logo_url: job.logo_url || job.logo,
+      work_mode: job.work_mode || job.workStyle || 'Hybrid',
+      match: job.match || {
+        match_score: job.matchScore,
+        matching_skills: (job.skills || []).map((s) => ({ skill_name: s })),
+        missing_skills: [],
+      },
     });
   };
 
@@ -52,8 +74,8 @@ export default function RecommendedJobsCard({ jobs = [] }) {
       {/* Jobs List */}
       <div className="space-y-3">
         {jobs.map((job) => {
-          const isSaved = savedJobs[job.id];
-          const isApplied = appliedJobs[job.id];
+          const isSaved = savedJobs[job.id] ?? Boolean(job.isSaved);
+          const isApplied = appliedJobs[job.id] ?? Boolean(job.isApplied);
 
           return (
             <div
@@ -61,9 +83,11 @@ export default function RecommendedJobsCard({ jobs = [] }) {
               className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 hover:border-slate-700 transition flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
             >
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-xl shrink-0">
-                  {job.logo}
-                </div>
+                <CompanyLogo
+                  companyName={job.company}
+                  logoUrl={job.logo}
+                  size="sm"
+                />
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h4 className="font-semibold text-xs text-white hover:text-indigo-300 transition cursor-pointer">
@@ -99,7 +123,7 @@ export default function RecommendedJobsCard({ jobs = [] }) {
               <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleToggleSave(job.id, job.title)}
+                  onClick={() => handleToggleSave(job)}
                   title={isSaved ? 'Saved' : 'Save Job'}
                   className={`p-2 rounded-xl border text-xs transition ${
                     isSaved
@@ -113,8 +137,8 @@ export default function RecommendedJobsCard({ jobs = [] }) {
                 <button
                   type="button"
                   disabled={isApplied}
-                  onClick={() => handleQuickApply(job.id, job.company)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                  onClick={() => handleOpenApplyModal(job)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 cursor-pointer ${
                     isApplied
                       ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 cursor-default'
                       : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20'
@@ -137,6 +161,17 @@ export default function RecommendedJobsCard({ jobs = [] }) {
           );
         })}
       </div>
+
+      {applyModalJob && (
+        <JobApplicationModal
+          job={applyModalJob}
+          salaryLabel={applyModalJob.salary}
+          onClose={() => setApplyModalJob(null)}
+          onSubmitted={(submittedJob) => {
+            setAppliedJobs((prev) => ({ ...prev, [submittedJob.id]: true }));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -7,7 +7,6 @@ import {
   Video,
   Trophy,
   ShieldAlert,
-  ArrowRight,
   TrendingUp,
   Activity,
   Layers,
@@ -15,20 +14,17 @@ import {
   RefreshCw,
   Clock,
   ChevronRight,
-  CheckCircle2,
   AlertTriangle,
+  Download,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { SkeletonStats } from '../../components/common/SkeletonLoader';
+import { exportAdminTelemetryCsv } from '../../utils/exportUtils';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    loadDashboard();
-  }, []);
 
   const loadDashboard = async () => {
     try {
@@ -42,6 +38,27 @@ export default function Dashboard() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await adminService.getDashboardMetrics();
+        if (active) setData(res);
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load admin dashboard:', err);
+          toast.error('Failed to load dashboard metrics');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const metrics = data?.metrics || {
     total_users: 0,
@@ -82,7 +99,19 @@ export default function Dashboard() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={loading || !data}
+            onClick={() => {
+              exportAdminTelemetryCsv(metrics, charts);
+              toast.success('Exported Admin Telemetry CSV!');
+            }}
+            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700/60 flex items-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
           <button
             onClick={loadDashboard}
             disabled={loading}

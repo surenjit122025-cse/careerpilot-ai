@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
   TrendingUp,
-  TrendingDown,
   Target,
   FileText,
   Award,
@@ -15,22 +13,16 @@ import {
   Sparkles,
   ShieldCheck,
   AlertCircle,
-  Info,
-  ExternalLink,
-  ChevronRight,
   RefreshCw,
-  BarChart2,
-  PieChart as PieIcon,
   Activity,
-  Flame,
   ArrowUpRight,
-  HelpCircle
+  Download,
+  Printer
 } from 'lucide-react';
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  LineChart,
   Line,
   BarChart,
   Bar,
@@ -44,12 +36,34 @@ import {
   PolarAngleAxis,
   PolarRadiusAxis,
   Radar,
-  PieChart,
-  Pie,
   Cell,
 } from 'recharts';
 import toast from 'react-hot-toast';
 import { analyticsService } from '../../services/analyticsService';
+import { exportAnalyticsReportCsv } from '../../utils/exportUtils';
+
+function AnalyticsTooltip({ active, payload, label }) {
+  if (active && payload && payload.length) {
+    return (
+      <div className="bg-slate-900 border border-slate-700/80 p-3 rounded-xl shadow-2xl text-xs space-y-1.5 backdrop-blur-md">
+        <p className="font-bold text-white border-b border-slate-800 pb-1">{label}</p>
+        {payload.map((item, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-3 text-[11px]">
+            <span className="flex items-center gap-1.5" style={{ color: item.color || item.fill }}>
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color || item.fill }} />
+              <span>{item.name}:</span>
+            </span>
+            <span className="font-mono font-bold text-white">
+              {item.value}
+              {item.unit || ''}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return null;
+}
 
 export default function Analytics() {
   const [data, setData] = useState(null);
@@ -80,8 +94,25 @@ export default function Analytics() {
   }, []);
 
   useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await analyticsService.getStudentAnalytics(true);
+        if (active) setData(res);
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load analytics', err);
+          toast.error('Could not load career analytics');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -129,30 +160,6 @@ export default function Analytics() {
     actionable_insights,
   } = data;
 
-  // Custom Chart Tooltip
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="bg-slate-900 border border-slate-700/80 p-3 rounded-xl shadow-2xl text-xs space-y-1.5 backdrop-blur-md">
-          <p className="font-bold text-white border-b border-slate-800 pb-1">{label}</p>
-          {payload.map((item, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-3 text-[11px]">
-              <span className="flex items-center gap-1.5" style={{ color: item.color || item.fill }}>
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color || item.fill }} />
-                <span>{item.name}:</span>
-              </span>
-              <span className="font-mono font-bold text-white">
-                {item.value}
-                {item.unit || ''}
-              </span>
-            </div>
-          ))}
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
     <div className="max-w-7xl mx-auto space-y-8 pb-20">
       {/* Top Header Card */}
@@ -162,21 +169,6 @@ export default function Analytics() {
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Actual Student Data Mode
-              </span>
-
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[11px] font-mono">
-                Role: {summary.target_role}
-              </span>
-
-              <span className="text-[11px] text-slate-500 font-mono">
-                {summary.actual_records_count?.readiness_snapshots || 1} Readiness Milestones Recorded
-              </span>
-            </div>
-
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
               Career Trajectory & Analytics Engine
             </h1>
@@ -187,7 +179,7 @@ export default function Analytics() {
           </div>
 
           {/* Action & Toggle Controls */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 print:hidden">
             {/* Honest Data Mode Switch */}
             <div
               onClick={() => setShowBenchmarkOverlay(!showBenchmarkOverlay)}
@@ -207,9 +199,32 @@ export default function Analytics() {
             </div>
 
             <button
+              type="button"
+              onClick={() => {
+                exportAnalyticsReportCsv(data);
+                toast.success('Analytics report exported to CSV');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer"
+              title="Export Career Analytics CSV"
+            >
+              <Download className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Export CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-md transition cursor-pointer"
+              title="Print / Save PDF Report"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print / PDF</span>
+            </button>
+
+            <button
               onClick={() => loadAnalytics(true)}
               disabled={refreshing}
-              className="p-2.5 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-white transition"
+              className="p-2.5 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-white transition cursor-pointer"
               title="Refresh Analytics"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-indigo-400' : ''}`} />
@@ -458,7 +473,7 @@ export default function Analytics() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="date" stroke="#64748b" tick={{ fontSize: 11 }} />
                 <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 11 }} />
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<AnalyticsTooltip />} />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
                 <Area
                   type="monotone"
@@ -530,7 +545,7 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis dataKey="version" stroke="#64748b" tick={{ fontSize: 11 }} />
                   <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 11 }} />
-                  <Tooltip content={<CustomTooltip />} />
+                  <Tooltip content={<AnalyticsTooltip />} />
                   <Bar
                     dataKey="atsScore"
                     name="Actual ATS Score"
@@ -591,7 +606,7 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis dataKey="skill" stroke="#64748b" tick={{ fontSize: 11 }} />
                   <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 11 }} />
-                  <Tooltip content={<CustomTooltip />} />
+                  <Tooltip content={<AnalyticsTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
                   <Bar
                     dataKey="score"
@@ -654,7 +669,7 @@ export default function Analytics() {
                     fillOpacity={0.15}
                   />
                 )}
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<AnalyticsTooltip />} />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
               </RadarChart>
             </ResponsiveContainer>
@@ -694,7 +709,7 @@ export default function Analytics() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="skill" stroke="#64748b" tick={{ fontSize: 10 }} />
                 <YAxis stroke="#64748b" tick={{ fontSize: 11 }} />
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<AnalyticsTooltip />} />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
                 <Bar
                   dataKey="completed_hours"
@@ -744,7 +759,7 @@ export default function Analytics() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis type="number" stroke="#64748b" tick={{ fontSize: 11 }} />
                 <YAxis type="category" dataKey="level" stroke="#64748b" tick={{ fontSize: 11 }} />
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<AnalyticsTooltip />} />
                 <Bar dataKey="count" name="Skills Count" radius={[0, 6, 6, 0]}>
                   {skill_progress.proficiency_breakdown.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.fill} />
@@ -803,7 +818,7 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis dataKey="stage" stroke="#64748b" tick={{ fontSize: 11 }} />
                   <YAxis stroke="#64748b" tick={{ fontSize: 11 }} />
-                  <Tooltip content={<CustomTooltip />} />
+                  <Tooltip content={<AnalyticsTooltip />} />
                   <Bar dataKey="count" name="Applications" radius={[6, 6, 0, 0]}>
                     {applications_pipeline.funnel.map((entry, index) => (
                       <Cell key={`funnel-cell-${index}`} fill={entry.fill} />
@@ -845,7 +860,7 @@ export default function Analytics() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="range" stroke="#64748b" tick={{ fontSize: 11 }} />
                 <YAxis stroke="#64748b" tick={{ fontSize: 11 }} />
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip content={<AnalyticsTooltip />} />
                 <Bar dataKey="count" name="Matching Jobs" radius={[6, 6, 0, 0]}>
                   {job_match_distribution.distribution.map((entry, index) => (
                     <Cell key={`job-cell-${index}`} fill={entry.color} />

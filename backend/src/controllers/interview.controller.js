@@ -91,3 +91,22 @@ export const deleteInterview = async (req, res, next) => {
     next(error);
   }
 };
+
+export const reviewCode = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return sendError(res, 'Interview ID is required', 'VALIDATION_ERROR', 400);
+    }
+    const review = await interviewService.reviewInterviewCode(req.user.id, id, req.body || {});
+    return sendSuccess(res, 'Code scratchpad reviewed successfully', review, 200);
+  } catch (error) {
+    if (error.statusCode === 404 || error.message.includes('not found')) {
+      return sendError(res, error.message, 'NOT_FOUND', 404);
+    }
+    if (error.statusCode === 400) {
+      return sendError(res, error.message, 'VALIDATION_ERROR', 400);
+    }
+    next(error);
+  }
+};

@@ -1,6 +1,7 @@
 process.env.NODE_ENV = 'test';
 import http from 'http';
 import app from './src/app.js';
+import { getLastTestEmail, clearTestEmails } from './src/services/emailService.js';
 
 function makeRequest(method, url, body = null, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -236,18 +237,38 @@ async function runAuthTests() {
     if (testMe.statusCode !== 200) throw new Error('Refreshed token failed to authenticate');
   });
 
-  // 12. Forgot Password and Reset Password Flow
-  await assertTest('12. Forgot Password generates reset token and Reset Password updates credentials', async () => {
+  // 12. Forgot Password and Reset Password Flow (Zero Token Leakage)
+  await assertTest('12. Forgot Password hashes token, dispatches email, never leaks token in HTTP response, and resets password', async () => {
+    clearTestEmails();
+
+    // Non-existent email should return the exact same generic response and send no email
+    const unknownRes = await makeRequest('POST', '/api/auth/forgot-password', {
+      email: 'nonexistent.user.xyz@example.com',
+    });
+    if (unknownRes.statusCode !== 200) throw new Error(`Expected 200 for unknown email, got ${unknownRes.statusCode}`);
+    if (unknownRes.data.data?.debugToken) throw new Error('Security failure: token leaked for unknown email');
+
     const forgotRes = await makeRequest('POST', '/api/auth/forgot-password', {
       email: testEmail,
     });
 
     if (forgotRes.statusCode !== 200) throw new Error(`Forgot password failed: ${JSON.stringify(forgotRes.data)}`);
-    resetToken = forgotRes.data.data?.debugToken;
-
-    if (!resetToken) {
-      throw new Error('Debug reset token not received in test environment');
+    if (forgotRes.data.data?.debugToken) {
+      throw new Error('Security failure: debugToken must NEVER be exposed in HTTP response');
     }
+    if (JSON.stringify(forgotRes.data) !== JSON.stringify(unknownRes.data)) {
+      throw new Error('Security failure: account enumeration detected in forgot-password response');
+    }
+
+    const emailMsg = getLastTestEmail();
+    if (!emailMsg || emailMsg.to !== testEmail.toLowerCase()) {
+      throw new Error('Password reset email was not dispatched for valid account');
+    }
+    const tokenMatch = emailMsg.text?.match(/token=([a-f0-9]{64})/i);
+    if (!tokenMatch) {
+      throw new Error('Valid 64-char hex reset token not found in dispatched email');
+    }
+    resetToken = tokenMatch[1];
 
     const newPassword = 'NewlyUpdatedPassword@2026';
     const resetRes = await makeRequest('POST', '/api/auth/reset-password', {
@@ -256,6 +277,15 @@ async function runAuthTests() {
     });
 
     if (resetRes.statusCode !== 200) throw new Error(`Reset password failed: ${JSON.stringify(resetRes.data)}`);
+
+    // Token must be single-use: re-using the same token must fail
+    const replayRes = await makeRequest('POST', '/api/auth/reset-password', {
+      token: resetToken,
+      newPassword: 'AnotherPassword@2026',
+    });
+    if (replayRes.statusCode !== 400) {
+      throw new Error(`Security failure: replayed reset token was not rejected (status ${replayRes.statusCode})`);
+    }
 
     // Verify login with new password
     const newLoginRes = await makeRequest('POST', '/api/auth/login', {
@@ -270,6 +300,125 @@ async function runAuthTests() {
     const res = await makeRequest('POST', '/api/auth/logout');
     if (res.statusCode !== 200) throw new Error(`Expected 200, got ${res.statusCode}`);
     if (!res.data.success) throw new Error('Expected success true on logout');
+  });
+
+  // 14. Signup Verification Email OTP Flow
+  await assertTest('14. Registration sends 6-digit VERIFY_EMAIL OTP and verification marks user verified', async () => {
+    clearTestEmails();
+    const otpUserEmail = `otp.verify.${Date.now()}@example.com`;
+    const regRes = await makeRequest('POST', '/api/auth/register', {
+      email: otpUserEmail,
+      password: validPassword,
+      fullName: 'OTP Student',
+      role: 'STUDENT',
+    });
+    if (regRes.statusCode !== 201) throw new Error(`Expected 201, got ${regRes.statusCode}`);
+    if (regRes.data.data.user.isVerified !== false) {
+      throw new Error('New unverified user should have isVerified === false');
+    }
+
+    const emailMsg = getLastTestEmail();
+    if (!emailMsg || emailMsg.to !== otpUserEmail.toLowerCase()) {
+      throw new Error('Verification OTP email was not dispatched on registration');
+    }
+    const otpMatch = emailMsg.text?.match(/\b(\d{6})\b/);
+    if (!otpMatch) {
+      throw new Error('6-digit OTP not found in dispatched verification email');
+    }
+    const otpCode = otpMatch[1];
+
+    // Wrong OTP must fail
+    const badVerify = await makeRequest('POST', '/api/auth/otp/verify', {
+      email: otpUserEmail,
+      otp: '000000',
+      purpose: 'VERIFY_EMAIL',
+    });
+    if (badVerify.statusCode !== 400) {
+      throw new Error(`Expected 400 on wrong OTP, got ${badVerify.statusCode}`);
+    }
+
+    // Valid OTP marks verified
+    const goodVerify = await makeRequest('POST', '/api/auth/otp/verify', {
+      email: otpUserEmail,
+      otp: otpCode,
+      purpose: 'VERIFY_EMAIL',
+    });
+    if (goodVerify.statusCode !== 200 || goodVerify.data.data?.user?.isVerified !== true) {
+      throw new Error(`Email OTP verification failed: ${JSON.stringify(goodVerify.data)}`);
+    }
+
+    // Replaying same OTP must fail (single-use)
+    const replayVerify = await makeRequest('POST', '/api/auth/otp/verify', {
+      email: otpUserEmail,
+      otp: otpCode,
+      purpose: 'VERIFY_EMAIL',
+    });
+    if (replayVerify.statusCode !== 400) {
+      throw new Error('Replayed OTP should be rejected');
+    }
+  });
+
+  // 15. Passwordless Email OTP Login Flow (Anti-Enumeration + Brute-Force Protection)
+  await assertTest('15. Email OTP Login prevents enumeration, logs in with 6-digit code, and locks out after 5 bad attempts', async () => {
+    clearTestEmails();
+
+    const unknownOtpRes = await makeRequest('POST', '/api/auth/otp/send', {
+      email: 'nobody.here.otp@example.com',
+      purpose: 'LOGIN',
+    });
+    if (unknownOtpRes.statusCode !== 200) throw new Error(`Expected 200, got ${unknownOtpRes.statusCode}`);
+    if (getLastTestEmail()) throw new Error('Should not send OTP email to nonexistent account');
+
+    const sendRes = await makeRequest('POST', '/api/auth/otp/send', {
+      email: testEmail,
+      purpose: 'LOGIN',
+    });
+    if (sendRes.statusCode !== 200) throw new Error(`Expected 200, got ${sendRes.statusCode}`);
+    if (JSON.stringify(sendRes.data) !== JSON.stringify(unknownOtpRes.data)) {
+      throw new Error('OTP send response should match for unknown vs existing email');
+    }
+
+    const emailMsg = getLastTestEmail();
+    if (!emailMsg || emailMsg.to !== testEmail.toLowerCase()) {
+      throw new Error('Login OTP email was not dispatched');
+    }
+    const loginOtp = emailMsg.text?.match(/\b(\d{6})\b/)?.[1];
+    if (!loginOtp) throw new Error('6-digit login OTP missing from email');
+
+    const loginVerifyRes = await makeRequest('POST', '/api/auth/otp/verify', {
+      email: testEmail,
+      otp: loginOtp,
+      purpose: 'LOGIN',
+    });
+    if (loginVerifyRes.statusCode !== 200 || !loginVerifyRes.data.data?.accessToken) {
+      throw new Error(`Passwordless OTP login failed: ${JSON.stringify(loginVerifyRes.data)}`);
+    }
+
+    // Brute-force attempt lockout check
+    clearTestEmails();
+    await makeRequest('POST', '/api/auth/otp/send', { email: testEmail, purpose: 'LOGIN' });
+    const freshOtp = getLastTestEmail()?.text?.match(/\b(\d{6})\b/)?.[1];
+    const wrongGuess = freshOtp === '111111' ? '222222' : '111111';
+
+    for (let i = 0; i < 5; i++) {
+      const failRes = await makeRequest('POST', '/api/auth/otp/verify', {
+        email: testEmail,
+        otp: wrongGuess,
+        purpose: 'LOGIN',
+      });
+      if (failRes.statusCode !== 400) {
+        throw new Error(`Attempt ${i + 1} expected 400, got ${failRes.statusCode}`);
+      }
+    }
+
+    const lockedRes = await makeRequest('POST', '/api/auth/otp/verify', {
+      email: testEmail,
+      otp: freshOtp,
+      purpose: 'LOGIN',
+    });
+    if (lockedRes.statusCode !== 429) {
+      throw new Error(`Expected 429 lockout after 5 wrong attempts, got ${lockedRes.statusCode}`);
+    }
   });
 
   console.log('\n====================================================');

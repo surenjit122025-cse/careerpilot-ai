@@ -78,4 +78,12 @@ export const resumeService = {
     const res = await apiClient.post('/resume/improve', { text, section });
     return res.data?.data;
   },
+
+  /**
+   * Tailors summary and suggests ATS keywords for a target role / JD
+   */
+  tailorResume: async (payload) => {
+    const res = await apiClient.post('/resume/tailor', payload);
+    return res.data?.data;
+  },
 };

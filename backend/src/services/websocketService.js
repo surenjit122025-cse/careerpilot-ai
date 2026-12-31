@@ -1,5 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import jwt from 'jsonwebtoken';
+import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 let wss = null;
@@ -14,8 +15,7 @@ function parseQueryParams(urlStr) {
   try {
     const parsed = new URL(urlStr, 'http://localhost');
     const token = parsed.searchParams.get('token');
-    const role = parsed.searchParams.get('role');
-    return { token, role };
+    return { token };
   } catch {
     return {};
   }
@@ -32,24 +32,24 @@ export function initWebSocketServer(server) {
   });
 
   wss.on('connection', (ws, req) => {
-    const { token, role: initialRole } = parseQueryParams(req.url);
+    const { token } = parseQueryParams(req.url);
     let authenticatedUser = null;
 
     if (token) {
       try {
-        const secret = process.env.JWT_SECRET || 'careerpilot-default-jwt-secret-min-32-chars';
-        const decoded = jwt.verify(token, secret);
+        const decoded = jwt.verify(token, config.jwt.secret);
         authenticatedUser = decoded;
       } catch (err) {
         logger.warn('WebSocket connection token invalid', { error: err.message });
       }
     }
 
-    const userId = authenticatedUser?.id || authenticatedUser?.userId || 'guest-' + Math.random().toString(36).substring(7);
-    const role = authenticatedUser?.role || initialRole || 'STUDENT';
+    const userId = authenticatedUser?.id || authenticatedUser?.userId || `guest-${Math.random().toString(36).substring(2, 9)}`;
+    const role = authenticatedUser?.role ? String(authenticatedUser.role).toUpperCase() : 'GUEST';
 
     ws.userId = userId;
     ws.role = role;
+    ws.isAuthenticated = Boolean(authenticatedUser);
     ws.currentRoom = null;
     ws.isAlive = true;
 
@@ -91,14 +91,24 @@ export function initWebSocketServer(server) {
           case 'auth:identify': {
             if (data?.token) {
               try {
-                const secret = process.env.JWT_SECRET || 'careerpilot-default-jwt-secret-min-32-chars';
-                const dec = jwt.verify(data.token, secret);
+                const dec = jwt.verify(data.token, config.jwt.secret);
+                if (ws.userId && clientsByUserId.has(ws.userId)) {
+                  clientsByUserId.get(ws.userId).delete(ws);
+                  if (clientsByUserId.get(ws.userId).size === 0) clientsByUserId.delete(ws.userId);
+                }
+                if (ws.role && clientsByRole.has(ws.role)) {
+                  clientsByRole.get(ws.role).delete(ws);
+                  if (clientsByRole.get(ws.role).size === 0) clientsByRole.delete(ws.role);
+                }
                 ws.userId = dec.id || dec.userId;
-                ws.role = dec.role || 'STUDENT';
+                ws.role = (dec.role || 'STUDENT').toUpperCase();
+                ws.isAuthenticated = true;
                 if (!clientsByUserId.has(ws.userId)) clientsByUserId.set(ws.userId, new Set());
                 clientsByUserId.get(ws.userId).add(ws);
+                if (!clientsByRole.has(ws.role)) clientsByRole.set(ws.role, new Set());
+                clientsByRole.get(ws.role).add(ws);
                 sendToSocket(ws, 'auth:success', { userId: ws.userId, role: ws.role });
-              } catch (e) {
+              } catch {
                 sendToSocket(ws, 'auth:error', { message: 'Invalid token' });
               }
             }
@@ -159,9 +169,12 @@ export function initWebSocketServer(server) {
             break;
           }
 
-          // Recruiter Live Applicant Subscription
+          // Recruiter Live Applicant Subscription (requires authenticated RECRUITER or ADMIN JWT)
           case 'recruiter:subscribe_live': {
-            ws.role = 'RECRUITER';
+            if (!ws.isAuthenticated || !['RECRUITER', 'ADMIN'].includes(ws.role)) {
+              sendToSocket(ws, 'auth:error', { message: 'Recruiter authentication required for live applicant stream' });
+              break;
+            }
             if (!clientsByRole.has('RECRUITER')) clientsByRole.set('RECRUITER', new Set());
             clientsByRole.get('RECRUITER').add(ws);
             sendToSocket(ws, 'recruiter:subscribed', { active: true });

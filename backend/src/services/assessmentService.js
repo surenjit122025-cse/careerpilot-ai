@@ -11,15 +11,56 @@ const TARGET_SKILLS = [
   'Python',
   'SQL',
   'JavaScript',
+  'TypeScript',
+  'Java',
   'React',
+  'Node.js',
   'Machine Learning',
   'Statistics',
   'DBMS',
   'DSA',
   'Git',
+  'Docker',
+  'AWS',
+  'System Design & Architecture',
 ];
 
-const TARGET_QUESTIONS_PER_ASSESSMENT = 5;
+const TARGET_QUESTIONS_PER_ASSESSMENT = 25;
+
+const PROFICIENCY_BOOST = {
+  Expert: 10,
+  Advanced: 8,
+  Intermediate: 5,
+  Beginner: 3,
+};
+
+/**
+ * Ensures a student profile record exists for the authenticated user,
+ * recovering gracefully after fallback-store restarts.
+ */
+async function ensureStudentProfile(userId) {
+  const profileRes = await query(
+    'SELECT id, career_readiness_score FROM student_profiles WHERE user_id = $1',
+    [userId]
+  );
+  if (profileRes.rows.length > 0) {
+    return profileRes.rows[0];
+  }
+
+  const inserted = await query(
+    `INSERT INTO student_profiles (user_id, full_name, education_level)
+     VALUES ($1, $2, $3)
+     RETURNING id, career_readiness_score`,
+    [userId, 'Student Candidate', null]
+  );
+  return inserted.rows[0];
+}
+
+function pickRandomQuestion(candidates) {
+  if (!candidates || candidates.length === 0) return null;
+  const idx = Math.floor(Math.random() * candidates.length);
+  return candidates[idx];
+}
 
 /**
  * Normalizes and compares answers
@@ -61,14 +102,8 @@ function sanitizeQuestionForClient(q) {
  * 1. Get available skill assessments with student status
  */
 export async function getAvailableAssessments(userId) {
-  const profileRes = await query(
-    'SELECT id, career_readiness_score FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) {
-    throw new Error('Student profile not found. Please complete profile setup.');
-  }
-  const studentProfileId = profileRes.rows[0].id;
+  const studentProfile = await ensureStudentProfile(userId);
+  const studentProfileId = studentProfile.id;
 
   // Retrieve current student skills
   const studentSkillsRes = await query(
@@ -79,8 +114,11 @@ export async function getAvailableAssessments(userId) {
     [studentProfileId]
   );
   const studentSkillMap = new Map();
-  for (const row of studentSkillsRes.rows) {
-    studentSkillMap.set(row.skill_name.toLowerCase(), row);
+  for (const row of studentSkillsRes.rows || []) {
+    const rawName = row.skill_name || row.name;
+    if (rawName) {
+      studentSkillMap.set(String(rawName).toLowerCase(), row);
+    }
   }
 
   // Retrieve past assessment attempts
@@ -90,21 +128,21 @@ export async function getAvailableAssessments(userId) {
      ORDER BY created_at DESC`,
     [studentProfileId]
   );
-  const pastAttempts = pastAttemptsRes.rows;
+  const pastAttempts = pastAttemptsRes.rows || [];
 
   const catalog = TARGET_SKILLS.map((skillName) => {
-    const canonical = resolveCanonicalSkill(skillName);
+    const canonical = resolveCanonicalSkill(skillName) || skillName;
     const seed = SEED_SKILLS.find(
-      s => s.name.toLowerCase() === canonical.toLowerCase() ||
-           s.name.toLowerCase() === skillName.toLowerCase()
+      s => (s.name || '').toLowerCase() === canonical.toLowerCase() ||
+           (s.name || '').toLowerCase() === skillName.toLowerCase()
     );
 
     const studentSkill = studentSkillMap.get(canonical.toLowerCase()) ||
                          studentSkillMap.get(skillName.toLowerCase());
 
     const attemptsForSkill = pastAttempts.filter(
-      a => a.skill_name.toLowerCase() === canonical.toLowerCase() ||
-           a.skill_name.toLowerCase() === skillName.toLowerCase()
+      a => (a.skill_name || '').toLowerCase() === canonical.toLowerCase() ||
+           (a.skill_name || '').toLowerCase() === skillName.toLowerCase()
     );
 
     const latestAttempt = attemptsForSkill[0] || null;
@@ -115,7 +153,9 @@ export async function getAvailableAssessments(userId) {
       skill_name: canonical,
       category: seed ? seed.category : 'Core Competency',
       description: seed ? seed.description : `Assess your ${canonical} domain expertise.`,
-      current_proficiency: studentSkill ? studentSkill.proficiency_level : 'Not Assessed',
+      current_proficiency: studentSkill
+        ? (studentSkill.proficiency_level || studentSkill.proficiencyLevel || 'Intermediate')
+        : 'Not Assessed',
       is_verified: studentSkill ? Boolean(studentSkill.verified) : false,
       total_questions: TARGET_QUESTIONS_PER_ASSESSMENT,
       latest_score: latestAttempt ? Math.round(latestAttempt.score_percentage) : null,
@@ -135,14 +175,8 @@ export async function getAvailableAssessments(userId) {
  * 2. Start an assessment session
  */
 export async function startAssessment(userId, { skill_id, skill_name, initial_difficulty = 'Medium' }) {
-  const profileRes = await query(
-    'SELECT id FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) {
-    throw new Error('Student profile not found');
-  }
-  const studentProfileId = profileRes.rows[0].id;
+  const studentProfile = await ensureStudentProfile(userId);
+  const studentProfileId = studentProfile.id;
 
   // Resolve skill name and skill id
   let resolvedName = skill_name;
@@ -182,9 +216,10 @@ export async function startAssessment(userId, { skill_id, skill_name, initial_di
   const validDiffs = ['Easy', 'Medium', 'Hard'];
   const startDiff = validDiffs.includes(initial_difficulty) ? initial_difficulty : 'Medium';
 
-  let firstQuestion = skillQuestions.find(q => q.difficulty === startDiff);
+  const matchingDiffQuestions = skillQuestions.filter(q => q.difficulty === startDiff);
+  let firstQuestion = pickRandomQuestion(matchingDiffQuestions);
   if (!firstQuestion) {
-    firstQuestion = skillQuestions.find(q => q.difficulty === 'Easy') || skillQuestions[0];
+    firstQuestion = pickRandomQuestion(skillQuestions.filter(q => q.difficulty === 'Easy')) || skillQuestions[0];
   }
 
   const assessmentId = crypto.randomUUID();
@@ -233,12 +268,8 @@ export async function startAssessment(userId, { skill_id, skill_name, initial_di
  * 3. Submit and evaluate an answer
  */
 export async function submitAnswer(userId, { assessment_id, question_id, user_answer, time_spent_seconds = 0 }) {
-  const profileRes = await query(
-    'SELECT id FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) throw new Error('Student profile not found');
-  const studentProfileId = profileRes.rows[0].id;
+  const studentProfile = await ensureStudentProfile(userId);
+  const studentProfileId = studentProfile.id;
 
   const assessmentRes = await query(
     'SELECT * FROM skill_assessments WHERE id = $1',
@@ -255,9 +286,28 @@ export async function submitAnswer(userId, { assessment_id, question_id, user_an
     throw new Error('Assessment session is already completed or inactive');
   }
 
-  // Find question definition
+  // Find question definition and ensure it belongs to this skill
   const question = ASSESSMENT_QUESTIONS.find(q => q.id === question_id);
   if (!question) throw new Error('Question not found');
+  if (question.skill_name.toLowerCase() !== assessment.skill_name.toLowerCase()) {
+    throw new Error('Question does not belong to this assessment skill');
+  }
+
+  // Prevent duplicate submission for the same question in this session
+  const existingAnswersRes = await query(
+    'SELECT * FROM assessment_answers WHERE assessment_id = $1',
+    [assessment_id]
+  );
+  const duplicate = existingAnswersRes.rows.find(a => a.question_id === question_id);
+  if (duplicate) {
+    return {
+      is_correct: Boolean(duplicate.is_correct),
+      points_earned: duplicate.points_earned || 0,
+      correct_answer: question.correct_answer,
+      explanation: question.explanation,
+      already_submitted: true,
+    };
+  }
 
   const isCorrect = evaluateUserAnswer(question.question_type, user_answer, question.correct_answer);
   const pointsEarned = isCorrect ? (question.points || 10) : 0;
@@ -277,7 +327,7 @@ export async function submitAnswer(userId, { assessment_id, question_id, user_an
       JSON.stringify(question.correct_answer),
       isCorrect,
       pointsEarned,
-      parseInt(time_spent_seconds, 10) || 0,
+      Math.max(1, parseInt(time_spent_seconds, 10) || 0),
       question.explanation || '',
     ]
   );
@@ -294,12 +344,8 @@ export async function submitAnswer(userId, { assessment_id, question_id, user_an
  * 4. Get next adaptive question based on performance trajectory
  */
 export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
-  const profileRes = await query(
-    'SELECT id FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) throw new Error('Student profile not found');
-  const studentProfileId = profileRes.rows[0].id;
+  const studentProfile = await ensureStudentProfile(userId);
+  const studentProfileId = studentProfile.id;
 
   const assessmentRes = await query(
     'SELECT * FROM skill_assessments WHERE id = $1',
@@ -344,7 +390,7 @@ export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
     }
   }
 
-  // Find candidate questions for this skill
+  // Find unasked candidate questions for this skill
   const skillQuestions = ASSESSMENT_QUESTIONS.filter(
     q => q.skill_name.toLowerCase() === assessment.skill_name.toLowerCase() &&
          !answeredQuestionIds.has(q.id)
@@ -357,11 +403,21 @@ export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
     };
   }
 
-  let nextQ = skillQuestions.find(q => q.difficulty === nextDifficulty);
-  if (!nextQ) {
-    // Fallback: pick any remaining unasked question
-    nextQ = skillQuestions[0];
-    nextDifficulty = nextQ.difficulty;
+  // Prefer matching difficulty, then nearest adjacent difficulty
+  const fallbackOrder = {
+    Hard: ['Hard', 'Medium', 'Easy'],
+    Medium: ['Medium', 'Easy', 'Hard'],
+    Easy: ['Easy', 'Medium', 'Hard'],
+  };
+  const order = fallbackOrder[nextDifficulty] || ['Medium', 'Easy', 'Hard'];
+  let nextQ = null;
+  for (const diff of order) {
+    const pool = skillQuestions.filter(q => q.difficulty === diff);
+    if (pool.length > 0) {
+      nextQ = pickRandomQuestion(pool);
+      nextDifficulty = nextQ.difficulty;
+      break;
+    }
   }
 
   // Update assessment progression
@@ -399,12 +455,7 @@ export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
  * 5. Complete assessment session, calculate score and award verified proficiency
  */
 export async function completeAssessment(userId, { assessment_id, time_taken_seconds = 0 }) {
-  const profileRes = await query(
-    'SELECT id, career_readiness_score FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) throw new Error('Student profile not found');
-  const studentProfile = profileRes.rows[0];
+  const studentProfile = await ensureStudentProfile(userId);
   const studentProfileId = studentProfile.id;
 
   const assessmentRes = await query(
@@ -430,7 +481,37 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
     throw new Error('No questions have been answered in this assessment');
   }
 
+  let progression = [];
+  try {
+    progression = typeof assessment.difficulty_progression === 'string'
+      ? JSON.parse(assessment.difficulty_progression)
+      : (assessment.difficulty_progression || []);
+  } catch {
+    progression = [];
+  }
+
   const correctAnswers = answers.filter(a => a.is_correct).length;
+
+  // Idempotent return if assessment was already completed (prevents readiness boost farming)
+  if (assessment.status === 'COMPLETED') {
+    const scorePct = Math.round(assessment.score_percentage || 0);
+    return {
+      assessment_id,
+      skill_name: assessment.skill_name,
+      score: scorePct,
+      score_percentage: scorePct,
+      total_questions: totalQuestions,
+      correct_answers: correctAnswers,
+      passed: Boolean(assessment.passed),
+      proficiency_awarded: assessment.proficiency_awarded || 'Beginner',
+      awarded_proficiency: assessment.proficiency_awarded || 'Beginner',
+      time_taken_seconds: assessment.time_taken_seconds || 0,
+      difficulty_progression: progression,
+      career_readiness_boost: 0,
+      updated_career_readiness: parseFloat(studentProfile.career_readiness_score || 0),
+    };
+  }
+
   const totalPoints = answers.reduce((sum, a) => {
     const q = ASSESSMENT_QUESTIONS.find(item => item.id === a.question_id);
     return sum + (q ? q.points : 10);
@@ -458,14 +539,24 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
     awardedProficiency = 'Beginner';
   }
 
-  const totalTimeTaken = (parseInt(assessment.time_taken_seconds, 10) || 0) + (parseInt(time_taken_seconds, 10) || 0);
+  const summedAnswerTime = answers.reduce((sum, a) => sum + (parseInt(a.time_spent_seconds, 10) || 0), 0);
+  const totalTimeTaken = summedAnswerTime > 0 ? summedAnswerTime : (parseInt(time_taken_seconds, 10) || 0);
 
-  // Update skill_assessments record
+  // Check prior best boost for this skill before saving COMPLETED
+  const priorHistoryRes = await query(
+    `SELECT * FROM skill_assessments WHERE student_profile_id = $1 ORDER BY created_at DESC`,
+    [studentProfileId]
+  );
+  const priorBestBoost = priorHistoryRes.rows
+    .filter(a => a.id !== assessment_id && a.status === 'COMPLETED' && a.passed && a.skill_name.toLowerCase() === assessment.skill_name.toLowerCase())
+    .reduce((max, a) => Math.max(max, PROFICIENCY_BOOST[a.proficiency_awarded] || 0), 0);
+
+  // Update skill_assessments record with final totals (including final question)
   await query(
     `UPDATE skill_assessments 
-     SET status = $1, score_percentage = $2, passed = $3, proficiency_awarded = $4, time_taken_seconds = $5, updated_at = CURRENT_TIMESTAMP
-     WHERE id = $6`,
-    ['COMPLETED', scorePercentage, passed, awardedProficiency, totalTimeTaken, assessment_id]
+     SET status = $1, score_percentage = $2, passed = $3, proficiency_awarded = $4, time_taken_seconds = $5, total_questions = $6, correct_answers = $7, updated_at = CURRENT_TIMESTAMP
+     WHERE id = $8`,
+    ['COMPLETED', scorePercentage, passed, awardedProficiency, totalTimeTaken, totalQuestions, correctAnswers, assessment_id]
   );
 
   // Synchronize student skill profile with verified proficiency
@@ -485,15 +576,10 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
     );
   }
 
-  // Update career readiness score (+5% to +10% boost for passing verified assessment)
+  // Update career readiness score (award delta boost over any previous verified level for this skill)
   const currentReadiness = parseFloat(studentProfile.career_readiness_score || 0);
-  let boost = 0;
-  if (passed) {
-    if (awardedProficiency === 'Expert') boost = 10;
-    else if (awardedProficiency === 'Advanced') boost = 8;
-    else if (awardedProficiency === 'Intermediate') boost = 5;
-    else boost = 3;
-  }
+  const targetBoost = passed ? (PROFICIENCY_BOOST[awardedProficiency] || 3) : 0;
+  const boost = Math.max(0, targetBoost - priorBestBoost);
   const newReadiness = Math.min(100, Math.round(currentReadiness + boost));
 
   if (boost > 0 && newReadiness > currentReadiness) {
@@ -501,15 +587,6 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
       'UPDATE student_profiles SET career_readiness_score = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [newReadiness, studentProfileId]
     );
-  }
-
-  let progression = [];
-  try {
-    progression = typeof assessment.difficulty_progression === 'string'
-      ? JSON.parse(assessment.difficulty_progression)
-      : assessment.difficulty_progression;
-  } catch {
-    progression = [];
   }
 
   return {
@@ -533,12 +610,8 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
  * 6. Get student's assessment attempt history
  */
 export async function getAssessmentHistory(userId) {
-  const profileRes = await query(
-    'SELECT id FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) throw new Error('Student profile not found');
-  const studentProfileId = profileRes.rows[0].id;
+  const studentProfile = await ensureStudentProfile(userId);
+  const studentProfileId = studentProfile.id;
 
   const historyRes = await query(
     `SELECT * FROM skill_assessments 
@@ -557,6 +630,7 @@ export async function getAssessmentHistory(userId) {
     passed: Boolean(item.passed),
     proficiency_awarded: item.proficiency_awarded,
     time_taken_seconds: item.time_taken_seconds || 0,
+    difficulty_progression: item.difficulty_progression || [],
     created_at: item.created_at,
   }));
 }
@@ -565,12 +639,8 @@ export async function getAssessmentHistory(userId) {
  * 7. Get full assessment details with question answers
  */
 export async function getAssessmentById(userId, assessmentId) {
-  const profileRes = await query(
-    'SELECT id FROM student_profiles WHERE user_id = $1',
-    [userId]
-  );
-  if (profileRes.rows.length === 0) throw new Error('Student profile not found');
-  const studentProfileId = profileRes.rows[0].id;
+  const studentProfile = await ensureStudentProfile(userId);
+  const studentProfileId = studentProfile.id;
 
   const assessmentRes = await query(
     'SELECT * FROM skill_assessments WHERE id = $1',

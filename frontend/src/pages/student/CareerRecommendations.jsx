@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   Target,
   Sparkles,
@@ -13,7 +14,6 @@ import {
   Search,
   BookOpen,
   Layers,
-  ChevronRight,
   Award,
   Zap,
 } from 'lucide-react';
@@ -30,11 +30,6 @@ export default function CareerRecommendations() {
   const [currentTarget, setCurrentTarget] = useState(null);
   const [selectedDomain, setSelectedDomain] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Initial load
-  useEffect(() => {
-    loadData();
-  }, []);
 
   const loadData = async (isRefresh = false) => {
     try {
@@ -65,10 +60,37 @@ export default function CareerRecommendations() {
     }
   };
 
+  // Initial load
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const [recsData, currentData] = await Promise.all([
+          careerService.getRecommendations(),
+          careerService.getCurrentTargetCareer(),
+        ]);
+        if (!active) return;
+        setRecommendations(recsData?.recommendations || []);
+        setCurrentTarget(currentData?.selected ? currentData : null);
+      } catch (err) {
+        if (active) {
+          console.error('Failed to load career data:', err);
+          toast.error(err.response?.data?.message || 'Failed to load career recommendations');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleSelectRole = async (roleId, roleTitle) => {
     try {
       setSelectingId(roleId);
-      const res = await careerService.selectTargetRole(roleId);
+      await careerService.selectTargetRole(roleId);
       toast.success(`'${roleTitle}' set as your target career role!`);
 
       // Refresh current target
@@ -105,12 +127,6 @@ export default function CareerRecommendations() {
       return matchesDomain && matchesSearch;
     });
   }, [recommendations, selectedDomain, searchQuery]);
-
-  const getScoreColor = (score) => {
-    if (score >= 80) return 'text-emerald-500 bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800';
-    if (score >= 65) return 'text-indigo-500 bg-indigo-50 border-indigo-200 dark:bg-indigo-950/40 dark:border-indigo-800';
-    return 'text-amber-500 bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-800';
-  };
 
   const getScoreBadge = (score) => {
     if (score >= 80) return 'bg-emerald-500 text-white';
@@ -630,23 +646,23 @@ export default function CareerRecommendations() {
                 </div>
               </div>
 
-              {/* Roadmap Milestone Preview Notice (Phase 9 Bridge) */}
+              {/* Roadmap Milestone Bridge */}
               <div className="rounded-2xl p-6 bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-indigo-500/10 border border-indigo-200 dark:border-indigo-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2 text-indigo-700 dark:text-indigo-300 font-bold text-sm">
                     <BookOpen className="w-4 h-4" />
-                    <span>Personalized Learning Roadmap Engine</span>
+                    <span>Structured Learning Roadmap</span>
                   </div>
                   <p className="text-xs text-gray-600 dark:text-gray-400 max-w-2xl">
-                    In the next phase, CareerPilot AI will transform these exact skill gaps into a structured day-by-day learning curriculum with curated resources and milestone checkpoints.
+                    Turn these exact skill gaps into a sequenced learning curriculum with curated resources and milestone checkpoints.
                   </p>
                 </div>
-                <button
-                  disabled
-                  className="px-4 py-2 bg-indigo-600/30 text-indigo-400 dark:text-indigo-400 rounded-xl text-xs font-bold cursor-not-allowed whitespace-nowrap"
+                <Link
+                  to="/roadmap"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold whitespace-nowrap transition shadow-sm"
                 >
-                  Explore Roadmap
-                </button>
+                  Open Learning Roadmap
+                </Link>
               </div>
             </div>
           )}

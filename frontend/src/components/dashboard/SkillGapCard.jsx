@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Award, CheckCircle2, AlertTriangle, ArrowRight, Plus, Sparkles, BookOpen } from 'lucide-react';
+import { Award, CheckCircle2, AlertTriangle, ArrowRight, Plus, BookOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 

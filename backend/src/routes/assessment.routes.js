@@ -9,6 +9,12 @@ import {
   getAssessmentById,
 } from '../controllers/assessment.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { validateRequest } from '../middleware/validateRequest.js';
+import {
+  startAssessmentSchema,
+  assessmentSessionSchema,
+  submitAssessmentAnswerSchema,
+} from '../validators/core.validator.js';
 
 const router = express.Router();
 
@@ -18,9 +24,9 @@ router.use(authorize('STUDENT'));
 router.get('/available', getAvailableAssessments);
 router.get('/history', getAssessmentHistory);
 router.get('/:id', getAssessmentById);
-router.post('/start', startAssessment);
-router.post('/next', getNextQuestion);
-router.post('/submit', submitAnswer);
-router.post('/complete', completeAssessment);
+router.post('/start', validateRequest(startAssessmentSchema), startAssessment);
+router.post('/next', validateRequest(assessmentSessionSchema), getNextQuestion);
+router.post('/submit', validateRequest(submitAssessmentAnswerSchema), submitAnswer);
+router.post('/complete', validateRequest(assessmentSessionSchema), completeAssessment);
 
 export default router;

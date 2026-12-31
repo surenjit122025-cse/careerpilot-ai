@@ -1,5 +1,6 @@
 import * as recruiterService from '../services/recruiterService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { broadcastToRole } from '../services/websocketService.js';
 
 export const getDashboard = async (req, res, next) => {
   try {
@@ -88,6 +89,9 @@ export const updateApplicationStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
     const data = await recruiterService.updateApplicationStatus(req.user.id, id, req.body || {});
+    try {
+      broadcastToRole('RECRUITER', 'applicant:status_change', data);
+    } catch {}
     return sendSuccess(res, 'Application status updated successfully', data, 200);
   } catch (error) {
     if (error.statusCode === 404) {

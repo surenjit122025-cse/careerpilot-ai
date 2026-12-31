@@ -1,6 +1,7 @@
 process.env.NODE_ENV = 'test';
 import http from 'http';
 import app from './src/app.js';
+import { clearTestEmails, getLastTestEmail } from './src/services/emailService.js';
 
 let passedCount = 0;
 let totalCount = 0;
@@ -394,6 +395,151 @@ async function runTests() {
     // Unauthenticated access blocked
     const unauthRes = await makeRequest('GET', '/api/applications');
     assert(unauthRes.statusCode === 401, 'Unauthenticated request returns 401 Unauthorized');
+
+    // ----------------------------------------------------
+    // Step 12: Application Confirmation Email Dispatch
+    // ----------------------------------------------------
+    console.log('\n--- Step 12: Application Confirmation Email Dispatch ---');
+    clearTestEmails();
+
+    // 12.1 SAVED status should NOT send an application submission email
+    const savedOnlyRes = await makeRequest(
+      'POST',
+      '/api/applications',
+      {
+        company_name: 'Razorpay',
+        role_title: 'Backend Engineer',
+        location: 'Bengaluru, India',
+        status: 'SAVED',
+      },
+      studentHeaders
+    );
+    assert(savedOnlyRes.statusCode === 201, 'SAVED application created');
+    assert(getLastTestEmail() === null, 'SAVED application does not trigger submission email');
+
+    // 12.2 APPLIED status with no applicant_email falls back to user account email
+    const emailFallbackRes = await makeRequest(
+      'POST',
+      '/api/applications',
+      {
+        company_name: 'Atlassian',
+        role_title: 'Software Engineer, Backend',
+        location: 'Bengaluru, India',
+        salary_range: '₹24L – ₹36L',
+        status: 'APPLIED',
+        cover_letter: 'Excited to build scalable distributed systems at Atlassian.',
+      },
+      studentHeaders
+    );
+    assert(emailFallbackRes.statusCode === 201, 'APPLIED application created (account email fallback)');
+    assert(emailFallbackRes.data.data.email_notification?.sent === true, 'Confirmation email dispatched to account email');
+    const fallbackMail = getLastTestEmail();
+    assert(fallbackMail && fallbackMail.to === studentEmail, 'Fallback confirmation email addressed to logged-in user');
+    assert(
+      fallbackMail && fallbackMail.subject.includes('Atlassian') && fallbackMail.subject.includes('Software Engineer, Backend'),
+      'Confirmation email subject includes company and role'
+    );
+    assert(
+      fallbackMail && fallbackMail.html.includes('Atlassian') && fallbackMail.html.includes('Excited to build scalable distributed systems'),
+      'Confirmation email body includes job details and cover note'
+    );
+
+    // 12.3 APPLIED status with explicit applicant_email sends to that email
+    const explicitEmail = 'custom.applicant@example.com';
+    const customEmailRes = await makeRequest(
+      'POST',
+      '/api/applications',
+      {
+        company_name: 'Flipkart',
+        role_title: 'SDE-2',
+        location: 'Bengaluru, India',
+        work_mode: 'Hybrid',
+        status: 'APPLIED',
+        applicant_email: explicitEmail,
+        applicant_name: 'Jordan Lee',
+        resume_label: 'Jordan_Resume.pdf',
+        match_score: 91,
+        availability: '15 Days',
+        relocation: 'Ready to Relocate',
+        cover_letter: 'Looking forward to contributing to Flipkart commerce systems.',
+      },
+      studentHeaders
+    );
+    assert(customEmailRes.statusCode === 201, 'APPLIED application with explicit applicant_email created');
+    assert(customEmailRes.data.data.email_notification?.recipient === explicitEmail, 'Response reports explicit recipient email');
+    const explicitMail = getLastTestEmail();
+    assert(explicitMail && explicitMail.to === explicitEmail, 'Confirmation email sent to explicit applicant_email');
+    assert(explicitMail && explicitMail.html.includes('91% Match') && explicitMail.html.includes('Jordan_Resume.pdf'), 'Confirmation email includes match score and resume');
+
+    // ----------------------------------------------------
+    // Step 13: Stage Transition Email, .ics Calendar Invite & Notifications
+    // ----------------------------------------------------
+    console.log('\n--- Step 13: Stage Transition Email & .ics Invite ---');
+    clearTestEmails();
+    const customAppId = customEmailRes.data.data.id;
+    const interviewIso = '2026-12-28T10:30:00.000Z';
+    const stageUpdateRes = await makeRequest(
+      'PUT',
+      `/api/applications/${customAppId}`,
+      {
+        status: 'INTERVIEW',
+        interview_date: interviewIso,
+        applicant_email: explicitEmail,
+        notes: 'Technical round with Flipkart platform engineering lead.',
+      },
+      studentHeaders
+    );
+    assert(stageUpdateRes.statusCode === 200, 'Application transitioned to INTERVIEW');
+    assert(stageUpdateRes.data.data.email_notification?.sent === true, 'Stage transition email dispatched');
+    assert(stageUpdateRes.data.data.email_notification?.has_calendar_invite === true, 'Interview .ics invite flag set');
+    const stageMail = getLastTestEmail();
+    assert(stageMail && stageMail.to === explicitEmail && stageMail.subject.includes('Interview Stage'), 'Interview stage email addressed properly');
+    assert(
+      stageMail &&
+        Array.isArray(stageMail.attachments) &&
+        stageMail.attachments.length === 1 &&
+        stageMail.attachments[0].filename === 'interview-invite.ics' &&
+        stageMail.attachments[0].content.includes('BEGIN:VCALENDAR'),
+      'Interview email carries valid .ics calendar invite'
+    );
+
+    const notifListRes = await makeRequest('GET', '/api/notifications?limit=10', null, studentHeaders);
+    assert(notifListRes.statusCode === 200, 'Notifications endpoint reachable');
+    assert(
+      Array.isArray(notifListRes.data.data.notifications) &&
+        notifListRes.data.data.notifications.some((n) => n.title && n.title.includes('Flipkart')),
+      'In-app notification recorded for application activity'
+    );
+
+    // ----------------------------------------------------
+    // Step 14: AI Application Tailoring Endpoint
+    // ----------------------------------------------------
+    console.log('\n--- Step 14: AI Application Tailoring Endpoint ---');
+    const tailorRes = await makeRequest(
+      'POST',
+      '/api/assistant/tailor-application',
+      {
+        company_name: 'Google',
+        role_title: 'Software Engineer',
+        matching_skills: [{ skill_name: 'TypeScript' }, { skill_name: 'Node.js' }],
+        missing_skills: [{ skill_name: 'Kubernetes' }],
+        tone: 'technical',
+      },
+      studentHeaders
+    );
+    assert(tailorRes.statusCode === 200, 'POST /api/assistant/tailor-application returns 200');
+    assert(
+      tailorRes.data.data.cover_pitch && tailorRes.data.data.cover_pitch.includes('Google'),
+      'AI tailoring returns customized cover pitch'
+    );
+    assert(
+      Array.isArray(tailorRes.data.data.resume_bullets) && tailorRes.data.data.resume_bullets.length >= 2,
+      'AI tailoring returns resume emphasis bullets'
+    );
+    assert(
+      Array.isArray(tailorRes.data.data.interview_prep_tips) && tailorRes.data.data.interview_prep_tips.length >= 1,
+      'AI tailoring returns gap-closing interview prep tips'
+    );
 
     console.log('\n====================================================');
     console.log(`  All Phase 14 Tests Passed Successfully! (${passedCount}/${totalCount})`);

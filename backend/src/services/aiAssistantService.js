@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { query } from '../config/db.js';
+import { isGeminiConfigured, generateGeminiText, generateGeminiJson } from './geminiService.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -795,8 +796,39 @@ export async function sendMessage(userId, conversationId, { message }) {
   // 2. Load Student Career Context
   const context = await getStudentFullCareerContext(userId);
 
-  // 3. Generate Contextual AI Response
-  const aiOutput = generateContextualResponse(message.trim(), context);
+  // 3. Generate Contextual AI Response (Gemini with deterministic fallback)
+  const fallbackOutput = generateContextualResponse(message.trim(), context);
+  let aiOutput = fallbackOutput;
+
+  if (isGeminiConfigured()) {
+    const compactContext = {
+      student: context.profile?.full_name || 'Student',
+      target_career: context.profile?.target_career || 'Software Engineer',
+      readiness_score: context.profile?.career_readiness_score || 0,
+      skills: (context.skills || []).slice(0, 15).map((s) => `${s.name}${s.verified ? ' (verified)' : ''}`),
+      missing_skills: (context.skill_gaps?.missing_skills || []).slice(0, 8),
+      resume_score: context.resumes?.latest?.overall_score || null,
+      roadmap_next: context.roadmap?.active?.next_item?.skill_name || null,
+      recent_interview_avg: context.interviews?.average_score || null,
+    };
+
+    const geminiMessage = await generateGeminiText({
+      systemPrompt:
+        'You are CareerPilot AI, a concise, practical career co-pilot for software and data engineering candidates in India. Ground advice strictly in the student context provided, use clean markdown bullet points, and suggest concrete next actions.',
+      userPrompt: `Student Context:\n${JSON.stringify(compactContext)}\n\nStudent Question:\n${message.trim()}`,
+      maxOutputTokens: 1200,
+    });
+
+    if (geminiMessage) {
+      aiOutput = {
+        message: geminiMessage,
+        metadata: {
+          ...fallbackOutput.metadata,
+          engine: 'gemini',
+        },
+      };
+    }
+  }
 
   // 4. Record Assistant Message
   const aiMsgRes = await query(
@@ -852,4 +884,325 @@ export async function deleteConversation(userId, conversationId) {
   }
 
   return { success: true, message: 'Conversation deleted successfully' };
+}
+
+/**
+ * 9. Tailor Cover Pitch, Resume Emphasis Bullets & Interview Prep Tips for a specific Job
+ */
+export async function tailorJobApplication(userId, payload = {}) {
+  const {
+    job_id = null,
+    company_name = '',
+    role_title = '',
+    matching_skills = [],
+    missing_skills = [],
+    tone = 'concise',
+    resume_id = null,
+  } = payload;
+
+  if (!company_name.trim() || !role_title.trim()) {
+    const error = new Error('company_name and role_title are required');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const context = await getStudentFullCareerContext(userId);
+  const company = company_name.trim();
+  const role = role_title.trim();
+
+  // Pull verified & matching skills
+  const verifiedSkills = (context.skills || []).filter((s) => s.verified).map((s) => s.name);
+  const matchedList = (Array.isArray(matching_skills) ? matching_skills : [])
+    .map((s) => (typeof s === 'string' ? s : s?.skill_name || s?.name))
+    .filter(Boolean);
+  const missingList = (Array.isArray(missing_skills) ? missing_skills : [])
+    .map((s) => (typeof s === 'string' ? s : s?.skill_name || s?.name))
+    .filter(Boolean);
+
+  // Pull resume details (prefer selected resume_id if available)
+  let resumeData = context.resume || null;
+  if (resume_id && resume_id !== 'profile') {
+    try {
+      const rRes = await query(
+        `SELECT ra.*, r.file_name FROM resume_analysis ra
+         JOIN resumes r ON ra.resume_id = r.id
+         WHERE ra.resume_id = $1 AND ra.student_profile_id = $2 LIMIT 1`,
+        [resume_id, context.profile.id]
+      );
+      if (rRes.rows.length > 0) {
+        const r = rRes.rows[0];
+        const parseArr = (v) => {
+          if (Array.isArray(v)) return v;
+          if (typeof v === 'string') {
+            try { return JSON.parse(v); } catch { return []; }
+          }
+          return [];
+        };
+        resumeData = {
+          file_name: r.file_name,
+          overall_score: r.overall_score || 75,
+          skills: parseArr(r.skills),
+          projects: parseArr(r.projects),
+          experience: parseArr(r.experience),
+        };
+      }
+    } catch {}
+  }
+
+  // Pull job skills if job_id provided and matchedList is empty
+  if (job_id && matchedList.length === 0) {
+    try {
+      const jsRes = await query('SELECT skill_name FROM job_skills WHERE job_id = $1', [job_id]);
+      const studentSkillSet = new Set((context.skills || []).map((s) => s.name.toLowerCase()));
+      jsRes.rows.forEach((row) => {
+        if (studentSkillSet.has((row.skill_name || '').toLowerCase())) {
+          matchedList.push(row.skill_name);
+        } else {
+          missingList.push(row.skill_name);
+        }
+      });
+    } catch {}
+  }
+
+  const candidateName = context.profile?.full_name || 'Candidate';
+  const targetTrack = context.profile?.target_career || role;
+  const topMatched = (matchedList.length > 0 ? matchedList : verifiedSkills.slice(0, 4)).slice(0, 5);
+  const topSkillStr = topMatched.length > 0 ? topMatched.join(', ') : `${targetTrack} fundamentals`;
+  const verifiedOverlap = topMatched.filter((s) =>
+    verifiedSkills.some((v) => v.toLowerCase() === s.toLowerCase())
+  );
+
+  const firstProject = Array.isArray(resumeData?.projects) && resumeData.projects.length > 0
+    ? (typeof resumeData.projects[0] === 'string'
+        ? resumeData.projects[0]
+        : resumeData.projects[0]?.title || resumeData.projects[0]?.name || '')
+    : '';
+  const projectLine = firstProject
+    ? ` In particular, my work on "${firstProject}" strengthened my ability to deliver end-to-end production software.`
+    : '';
+
+  const gapAck = missingList.length > 0
+    ? ` While deepening my production exposure to ${missingList.slice(0, 2).join(' and ')}, my verified foundations let me ramp up quickly.`
+    : '';
+
+  const verifiedLine = verifiedOverlap.length > 0
+    ? ` (with verified proficiency in ${verifiedOverlap.slice(0, 3).join(', ')})`
+    : '';
+
+  let coverPitch = '';
+  if (tone === 'technical') {
+    coverPitch = `Dear ${company} Engineering Hiring Team,\n\nI am applying for the ${role} position at ${company}. My core technical foundation spans ${topSkillStr}${verifiedLine}, backed by a ${resumeData?.overall_score ? `${resumeData.overall_score}/100 ATS-evaluated resume` : 'structured project portfolio'}.${projectLine}${gapAck}\n\nI would welcome the opportunity to discuss system architecture, reliability, and how I can contribute to ${company}'s engineering roadmap.\n\nBest regards,\n${candidateName}`;
+  } else if (tone === 'enthusiastic') {
+    coverPitch = `Hello ${company} Recruiting Team,\n\nI am genuinely excited to apply for the ${role} role at ${company}. Building impactful products with ${topSkillStr} aligns closely with my focus as an aspiring ${targetTrack}.${projectLine}${gapAck}\n\nI would love to bring strong ownership, rapid iteration, and collaborative energy to the ${company} team.\n\nWarm regards,\n${candidateName}`;
+  } else {
+    coverPitch = `Dear ${company} Hiring Team,\n\nI am excited to submit my application for the ${role} role at ${company}. With hands-on experience in ${topSkillStr}${verifiedLine}, I am confident I can add immediate value to your team.${projectLine}${gapAck}\n\nThank you for considering my application.\n\nBest regards,\n${candidateName}`;
+  }
+
+  const resumeBullets = [
+    topMatched.length > 0
+      ? `Highlight quantifiable impact using ${topMatched.slice(0, 3).join(', ')} at the top of your project/experience section.`
+      : `Place your most relevant ${role} technical projects in the top third of your resume.`,
+    firstProject
+      ? `Expand your "${firstProject}" bullet with latency, scale, or user impact metrics aligned to ${company}'s stack.`
+      : `Add 1–2 metric-driven bullets (e.g., latency reduction, test coverage, API throughput) tailored to ${role}.`,
+    verifiedOverlap.length > 0
+      ? `Reference your CareerPilot verified credentials (${verifiedOverlap.slice(0, 2).join(', ')}) to stand out in recruiter screening.`
+      : `Complete an Adaptive Skill Assessment for ${topMatched[0] || role} to attach a verified badge alongside your resume.`,
+  ];
+
+  const interviewPrepTips = missingList.length > 0
+    ? missingList.slice(0, 3).map(
+        (gap) => `Review core fundamentals and a real-world architecture scenario for ${gap} before technical screening.`
+      )
+    : [
+        `Prepare a 2-minute STAR walkthrough of your strongest ${topMatched[0] || role} system or project.`,
+        `Practice scalability trade-offs and debugging scenarios relevant to ${company}'s ${role} interviews.`,
+      ];
+
+  const whyCompanySuggestion = `${company}'s engineering scale and focus on ${topMatched.slice(0, 2).join(' & ') || role} directly match my background and career trajectory.`;
+
+  let finalCoverPitch = coverPitch;
+  let finalBullets = resumeBullets;
+  let finalPrepTips = interviewPrepTips;
+  let finalWhyCompany = whyCompanySuggestion;
+  let engine = 'deterministic';
+
+  if (isGeminiConfigured()) {
+    const tailoredJson = await generateGeminiJson({
+      systemPrompt:
+        'You are an executive technical career coach. Tailor a job application packet strictly grounded in the candidate context without fabricating skills. Return JSON with keys: cover_pitch (string), resume_bullets (array of 3 concise strings), interview_prep_tips (array of 2-3 concise strings), why_company_suggestion (1 concise sentence).',
+      userPrompt: JSON.stringify({
+        candidate_name: candidateName,
+        target_track: targetTrack,
+        company_name: company,
+        role_title: role,
+        tone,
+        matched_skills: topMatched,
+        verified_skills: verifiedOverlap,
+        missing_skills: missingList.slice(0, 4),
+        top_project: firstProject || null,
+        resume_ats_score: resumeData?.overall_score || null,
+      }),
+      maxOutputTokens: 1200,
+    });
+
+    if (tailoredJson && typeof tailoredJson === 'object') {
+      if (typeof tailoredJson.cover_pitch === 'string' && tailoredJson.cover_pitch.trim()) {
+        finalCoverPitch = tailoredJson.cover_pitch.trim();
+      }
+      if (
+        Array.isArray(tailoredJson.resume_bullets) &&
+        tailoredJson.resume_bullets.every((b) => typeof b === 'string') &&
+        tailoredJson.resume_bullets.length > 0
+      ) {
+        finalBullets = tailoredJson.resume_bullets.slice(0, 4);
+      }
+      if (
+        Array.isArray(tailoredJson.interview_prep_tips) &&
+        tailoredJson.interview_prep_tips.every((t) => typeof t === 'string') &&
+        tailoredJson.interview_prep_tips.length > 0
+      ) {
+        finalPrepTips = tailoredJson.interview_prep_tips.slice(0, 4);
+      }
+      if (typeof tailoredJson.why_company_suggestion === 'string' && tailoredJson.why_company_suggestion.trim()) {
+        finalWhyCompany = tailoredJson.why_company_suggestion.trim();
+      }
+      engine = 'gemini';
+    }
+  }
+
+  return {
+    cover_pitch: finalCoverPitch,
+    tone,
+    resume_bullets: finalBullets,
+    interview_prep_tips: finalPrepTips,
+    why_company_suggestion: finalWhyCompany,
+    engine,
+    context_used: {
+      resume_file: resumeData?.file_name || null,
+      resume_score: resumeData?.overall_score || null,
+      matched_skills_count: topMatched.length,
+      verified_skills_count: verifiedOverlap.length,
+      gaps_addressed: missingList.slice(0, 3),
+    },
+  };
+}
+
+/**
+ * 10. Generate Job-Specific AI Role Prep Brief (topics, practice questions, ATS keywords)
+ */
+export async function generateJobPrepBrief(userId, payload = {}) {
+  const {
+    job_id = null,
+    company_name = '',
+    role_title = '',
+    matching_skills = [],
+    missing_skills = [],
+    experience_level = '',
+  } = payload;
+
+  const company = company_name?.trim() || 'Target Company';
+  const role = role_title?.trim() || 'Software Engineer';
+
+  const context = await getStudentFullCareerContext(userId);
+  const matchedList = (Array.isArray(matching_skills) ? matching_skills : [])
+    .map((s) => (typeof s === 'string' ? s : s?.skill_name || s?.name))
+    .filter(Boolean);
+  const missingList = (Array.isArray(missing_skills) ? missing_skills : [])
+    .map((s) => (typeof s === 'string' ? s : s?.skill_name || s?.name))
+    .filter(Boolean);
+
+  if (job_id && matchedList.length === 0 && missingList.length === 0) {
+    try {
+      const jsRes = await query('SELECT skill_name FROM job_skills WHERE job_id = $1', [job_id]);
+      const studentSet = new Set((context.skills || []).map((s) => (s.name || '').toLowerCase()));
+      jsRes.rows.forEach((row) => {
+        if (studentSet.has((row.skill_name || '').toLowerCase())) {
+          matchedList.push(row.skill_name);
+        } else {
+          missingList.push(row.skill_name);
+        }
+      });
+    } catch {}
+  }
+
+  const candidateReadiness = Math.round(Number(context.profile?.career_readiness_score) || 0);
+  let roleMatchSummary = `You align on ${matchedList.length} core competencies for ${role} at ${company}${
+    missingList.length > 0 ? `, with ${missingList.length} targeted skill gaps to focus on before interviews.` : ' — your foundation covers the listed stack.'
+  }`;
+  let topicsToRevise = (missingList.length > 0 ? missingList : matchedList).slice(0, 3).map((skill) => ({
+    topic: skill,
+    focus: `Review production architecture, common bottlenecks, and hands-on trade-offs in ${skill}.`,
+  }));
+  if (topicsToRevise.length === 0) {
+    topicsToRevise = [
+      { topic: `${role} Core Systems`, focus: 'Review end-to-end architecture, API design, and failure recovery patterns.' },
+      { topic: 'Data Structures & Complexity', focus: 'Practice time/space optimization on medium-hard problems.' },
+      { topic: 'Behavioral STAR Stories', focus: 'Prepare 2 quantifiable ownership examples from your projects.' },
+    ];
+  }
+  let practiceQuestions = [
+    `Walk through how you would design and scale a core ${role} workflow at ${company} using ${matchedList[0] || 'modern cloud tooling'}.`,
+    missingList[0]
+      ? `How do you evaluate trade-offs and debug failures when working with ${missingList[0]} in production?`
+      : `Describe a tough technical trade-off or latency bottleneck you solved in your recent project.`,
+  ];
+  let resumeKeywords = Array.from(new Set([...matchedList.slice(0, 4), ...missingList.slice(0, 2)])).slice(0, 6);
+  if (resumeKeywords.length === 0) {
+    resumeKeywords = [role, 'System Design', 'REST APIs', 'Testing', 'Observability'];
+  }
+
+  let engine = 'deterministic';
+
+  if (isGeminiConfigured()) {
+    const geminiPrep = await generateGeminiJson({
+      systemPrompt:
+        'You are a technical interview strategist for software & AI roles in India. Return JSON with keys: role_match_summary (1-2 concise sentences), topics_to_revise (array of 3 objects each with topic and focus), practice_questions (array of 2 realistic interview questions for this company and role), resume_keywords (array of 4-6 concise ATS keywords).',
+      userPrompt: JSON.stringify({
+        company_name: company,
+        role_title: role,
+        experience_level: experience_level || context.profile?.experience_level || 'Entry/Mid',
+        readiness_score: candidateReadiness,
+        matched_skills: matchedList.slice(0, 8),
+        missing_skills: missingList.slice(0, 8),
+      }),
+      maxOutputTokens: 1000,
+    });
+
+    if (geminiPrep && typeof geminiPrep === 'object') {
+      if (typeof geminiPrep.role_match_summary === 'string' && geminiPrep.role_match_summary.trim()) {
+        roleMatchSummary = geminiPrep.role_match_summary.trim();
+      }
+      if (Array.isArray(geminiPrep.topics_to_revise) && geminiPrep.topics_to_revise.length > 0) {
+        topicsToRevise = geminiPrep.topics_to_revise
+          .slice(0, 3)
+          .map((t) => (typeof t === 'string' ? { topic: t, focus: '' } : { topic: t?.topic || 'Core Topic', focus: t?.focus || '' }));
+      }
+      if (
+        Array.isArray(geminiPrep.practice_questions) &&
+        geminiPrep.practice_questions.every((q) => typeof q === 'string') &&
+        geminiPrep.practice_questions.length > 0
+      ) {
+        practiceQuestions = geminiPrep.practice_questions.slice(0, 3);
+      }
+      if (
+        Array.isArray(geminiPrep.resume_keywords) &&
+        geminiPrep.resume_keywords.every((k) => typeof k === 'string') &&
+        geminiPrep.resume_keywords.length > 0
+      ) {
+        resumeKeywords = geminiPrep.resume_keywords.slice(0, 6);
+      }
+      engine = 'gemini';
+    }
+  }
+
+  return {
+    company_name: company,
+    role_title: role,
+    role_match_summary: roleMatchSummary,
+    topics_to_revise: topicsToRevise,
+    practice_questions: practiceQuestions,
+    resume_keywords: resumeKeywords,
+    engine,
+  };
 }

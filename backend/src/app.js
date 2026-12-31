@@ -11,12 +11,42 @@ import { testConnection } from './config/db.js';
 
 const app = express();
 
+// Trust reverse-proxy headers (Nginx, Render, Railway, Cloudflare) for accurate rate-limiting & HTTPS detection
+app.set('trust proxy', 1);
+
 // Security and utility middleware
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
+const configuredOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const defaultDevOrigins =
+  process.env.NODE_ENV !== 'production'
+    ? [
+        'http://localhost:5173',
+        'http://localhost:5174',
+        'http://localhost:5175',
+        'http://127.0.0.1:5173',
+        'http://127.0.0.1:5174',
+        'http://127.0.0.1:5175',
+      ]
+    : [];
+
+const allowedOrigins = new Set([
+  ...defaultDevOrigins,
+  ...(configuredOrigins.length > 0 ? configuredOrigins : ['http://localhost:5173']),
+]);
+
 app.use(cors({
-  origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, origin || true);
+    }
+    return callback(null, false);
+  },
   credentials: true,
 }));
 app.use(express.json());

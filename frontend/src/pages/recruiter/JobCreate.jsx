@@ -12,10 +12,9 @@ import {
   MapPin,
   Clock,
   Layers,
-  HelpCircle,
-  CheckCircle2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import CustomSelect from '../../components/common/CustomSelect';
 import { recruiterService } from '../../services/recruiterService';
 
 const COMMON_CAREER_ROLES = [
@@ -96,60 +95,64 @@ export default function JobCreate() {
 
   // Load Existing Job in Edit Mode
   useEffect(() => {
-    if (isEditMode) {
-      loadJobToEdit();
-    }
-  }, [id]);
+    if (!isEditMode) return undefined;
+    let active = true;
+    (async () => {
+      try {
+        setFetching(true);
+        const job = await recruiterService.getJobById(id);
+        if (!active) return;
+        if (!job) {
+          toast.error('Job requisition not found');
+          navigate('/recruiter/jobs');
+          return;
+        }
 
-  const loadJobToEdit = async () => {
-    try {
-      setFetching(true);
-      const job = await recruiterService.getJobById(id);
-      if (!job) {
-        toast.error('Job requisition not found');
-        navigate('/recruiter/jobs');
-        return;
-      }
+        setFormData({
+          title: job.title || '',
+          career_role_title: job.career_role_title || 'Machine Learning Engineer',
+          location: job.location || 'Remote',
+          work_mode: job.work_mode || 'Hybrid',
+          experience_level: job.experience_level || 'Mid-level',
+          min_experience_years: job.min_experience_years ?? 2,
+          salary_min: job.salary_min ?? 0,
+          salary_max: job.salary_max ?? 0,
+          salary_currency: job.salary_currency || 'USD',
+          status: job.status || 'OPEN',
+          description: job.description || '',
+        });
 
-      setFormData({
-        title: job.title || '',
-        career_role_title: job.career_role_title || 'Machine Learning Engineer',
-        location: job.location || 'Remote',
-        work_mode: job.work_mode || 'Hybrid',
-        experience_level: job.experience_level || 'Mid-level',
-        min_experience_years: job.min_experience_years ?? 2,
-        salary_min: job.salary_min ?? 0,
-        salary_max: job.salary_max ?? 0,
-        salary_currency: job.salary_currency || 'USD',
-        status: job.status || 'OPEN',
-        description: job.description || '',
-      });
-
-      if (Array.isArray(job.responsibilities) && job.responsibilities.length > 0) {
-        setResponsibilities(job.responsibilities);
+        if (Array.isArray(job.responsibilities) && job.responsibilities.length > 0) {
+          setResponsibilities(job.responsibilities);
+        }
+        if (Array.isArray(job.requirements) && job.requirements.length > 0) {
+          setRequirements(job.requirements);
+        }
+        if (Array.isArray(job.benefits) && job.benefits.length > 0) {
+          setBenefits(job.benefits);
+        }
+        if (Array.isArray(job.skills) && job.skills.length > 0) {
+          setSkills(
+            job.skills.map((s) => ({
+              skill_name: s.skill_name,
+              importance: s.importance || 'High',
+              required_proficiency: s.required_proficiency || 'Intermediate',
+            }))
+          );
+        }
+      } catch {
+        if (active) {
+          toast.error('Failed to load job requisition details');
+          navigate('/recruiter/jobs');
+        }
+      } finally {
+        if (active) setFetching(false);
       }
-      if (Array.isArray(job.requirements) && job.requirements.length > 0) {
-        setRequirements(job.requirements);
-      }
-      if (Array.isArray(job.benefits) && job.benefits.length > 0) {
-        setBenefits(job.benefits);
-      }
-      if (Array.isArray(job.skills) && job.skills.length > 0) {
-        setSkills(
-          job.skills.map((s) => ({
-            skill_name: s.skill_name,
-            importance: s.importance || 'High',
-            required_proficiency: s.required_proficiency || 'Intermediate',
-          }))
-        );
-      }
-    } catch (err) {
-      toast.error('Failed to load job requisition details');
-      navigate('/recruiter/jobs');
-    } finally {
-      setFetching(false);
-    }
-  };
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id, isEditMode, navigate]);
 
   const handleInputChange = (e) => {
     const { name, value, type } = e.target;
@@ -361,18 +364,13 @@ export default function JobCreate() {
               <label className="text-xs font-semibold text-slate-300">
                 Target Career Role <span className="text-rose-400">*</span>
               </label>
-              <select
-                name="career_role_title"
+              <CustomSelect
                 value={formData.career_role_title}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-              >
-                {COMMON_CAREER_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
+                searchable
+                ariaLabel="Target Career Role"
+                onChange={(val) => handleInputChange({ target: { name: 'career_role_title', value: val } })}
+                options={COMMON_CAREER_ROLES.map((role) => ({ value: role, label: role }))}
+              />
             </div>
 
             {/* Requisition Status */}
@@ -380,16 +378,16 @@ export default function JobCreate() {
               <label className="text-xs font-semibold text-slate-300">
                 Requisition Status
               </label>
-              <select
-                name="status"
+              <CustomSelect
                 value={formData.status}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-              >
-                <option value="OPEN">OPEN (Accepting Applications & AI Ranking)</option>
-                <option value="DRAFT">DRAFT (Internal Review Only)</option>
-                <option value="CLOSED">CLOSED (Archived)</option>
-              </select>
+                ariaLabel="Requisition Status"
+                onChange={(val) => handleInputChange({ target: { name: 'status', value: val } })}
+                options={[
+                  { value: 'OPEN', label: 'OPEN (Accepting Applications & AI Ranking)' },
+                  { value: 'DRAFT', label: 'DRAFT (Internal Review Only)' },
+                  { value: 'CLOSED', label: 'CLOSED (Archived)' },
+                ]}
+              />
             </div>
           </div>
         </div>
@@ -422,32 +420,32 @@ export default function JobCreate() {
             {/* Work Mode */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">Work Mode</label>
-              <select
-                name="work_mode"
+              <CustomSelect
                 value={formData.work_mode}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-              >
-                <option value="Remote">Remote</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="On-site">On-site</option>
-              </select>
+                ariaLabel="Work Mode"
+                onChange={(val) => handleInputChange({ target: { name: 'work_mode', value: val } })}
+                options={[
+                  { value: 'Remote', label: 'Remote' },
+                  { value: 'Hybrid', label: 'Hybrid' },
+                  { value: 'On-site', label: 'On-site' },
+                ]}
+              />
             </div>
 
             {/* Experience Level */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">Target Seniority</label>
-              <select
-                name="experience_level"
+              <CustomSelect
                 value={formData.experience_level}
-                onChange={handleInputChange}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500 transition-colors"
-              >
-                <option value="Entry-level">Entry-level (0-2 years)</option>
-                <option value="Mid-level">Mid-level (2-5 years)</option>
-                <option value="Senior">Senior (5-8 years)</option>
-                <option value="Lead">Lead / Principal (8+ years)</option>
-              </select>
+                ariaLabel="Target Seniority"
+                onChange={(val) => handleInputChange({ target: { name: 'experience_level', value: val } })}
+                options={[
+                  { value: 'Entry-level', label: 'Entry-level (0-2 years)' },
+                  { value: 'Mid-level', label: 'Mid-level (2-5 years)' },
+                  { value: 'Senior', label: 'Senior (5-8 years)' },
+                  { value: 'Lead', label: 'Lead / Principal (8+ years)' },
+                ]}
+              />
             </div>
 
             {/* Min Experience Years */}
@@ -699,34 +697,34 @@ export default function JobCreate() {
                   <label className="text-[10px] text-slate-500 font-semibold uppercase block mb-1">
                     Importance
                   </label>
-                  <select
+                  <CustomSelect
                     value={skill.importance}
-                    onChange={(e) => handleSkillChange(idx, 'importance', e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
-                  >
-                    <option value="Critical">🔴 Critical (3x Weight)</option>
-                    <option value="High">🟠 High (2x Weight)</option>
-                    <option value="Medium">🟡 Medium (1x Weight)</option>
-                    <option value="Preferred">⚪ Preferred (0.5x Weight)</option>
-                  </select>
+                    size="sm"
+                    ariaLabel="Skill Importance"
+                    onChange={(val) => handleSkillChange(idx, 'importance', val)}
+                    options={[
+                      { value: 'Critical', label: '🔴 Critical (3x Weight)' },
+                      { value: 'High', label: '🟠 High (2x Weight)' },
+                      { value: 'Medium', label: '🟡 Medium (1x Weight)' },
+                      { value: 'Preferred', label: '⚪ Preferred (0.5x Weight)' },
+                    ]}
+                  />
                 </div>
 
                 <div className="md:col-span-3">
                   <label className="text-[10px] text-slate-500 font-semibold uppercase block mb-1">
                     Min. Proficiency
                   </label>
-                  <select
+                  <CustomSelect
                     value={skill.required_proficiency}
-                    onChange={(e) =>
-                      handleSkillChange(idx, 'required_proficiency', e.target.value)
-                    }
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
-                  >
-                    <option value="Beginner">Beginner</option>
-                    <option value="Intermediate">Intermediate</option>
-                    <option value="Advanced">Advanced</option>
-                    <option value="Expert">Expert</option>
-                  </select>
+                    size="sm"
+                    ariaLabel="Minimum Proficiency"
+                    onChange={(val) => handleSkillChange(idx, 'required_proficiency', val)}
+                    options={['Beginner', 'Intermediate', 'Advanced', 'Expert'].map((lvl) => ({
+                      value: lvl,
+                      label: lvl,
+                    }))}
+                  />
                 </div>
 
                 <div className="md:col-span-1 flex justify-end">

@@ -5,6 +5,8 @@ export const updateProfileSchema = Joi.object({
   full_name: Joi.string().min(2).max(100).trim(),
   headline: Joi.string().max(255).allow('', null),
   bio: Joi.string().max(2000).allow('', null),
+  avatarUrl: Joi.string().max(512).allow('', null),
+  avatar_url: Joi.string().max(512).allow('', null),
   educationLevel: Joi.string().max(100).allow('', null),
   education_level: Joi.string().max(100).allow('', null),
   college: Joi.string().max(255).allow('', null),

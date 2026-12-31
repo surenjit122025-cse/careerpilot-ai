@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Volume2, VolumeX, Square, Settings2, Sparkles } from 'lucide-react';
+import { Volume2, Square, Settings2, Sparkles } from 'lucide-react';
 
 /**
  * InterviewerAudioBadge

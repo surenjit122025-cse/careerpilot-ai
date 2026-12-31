@@ -84,7 +84,7 @@ async function runTests() {
         target_career: 'Machine Learning Engineer',
         experience_level: 'Advanced',
         work_preference: 'Hybrid',
-        preferred_locations: ['Mountain View, CA', 'San Francisco, CA'],
+        preferred_locations: ['Bengaluru, Karnataka, India', 'Mumbai, Maharashtra, India'],
         preferred_roles: ['Machine Learning Engineer', 'AI Engineer'],
         interested_domains: ['Artificial Intelligence', 'Data Science'],
       },
@@ -149,8 +149,10 @@ async function runTests() {
     assert(Array.isArray(firstJob.match.missing_skills), 'Match object contains missing_skills');
     assert(typeof firstJob.match.fit_rationale === 'string', 'Match object contains fit_rationale');
 
-    // Google DeepMind ML Engineer should have strong match for this ML student
-    const mlJob = studentJobs.find(j => j.company_name === 'Google DeepMind' || j.title.includes('Machine Learning'));
+    // Google AI/ML Engineer should have strong match for this ML student
+    const mlJob = studentJobs.find(
+      j => (j.company_name === 'Google' && j.career_role_title === 'Machine Learning Engineer') || j.title.includes('AI/ML')
+    );
     assert(mlJob !== undefined, 'Found ML Engineer job in catalog');
         assert(mlJob.match_score >= 80, `ML Engineer job match score is strong (${mlJob.match_score}%)`);
     assert(mlJob.recommendation === 'Strong Match' || mlJob.recommendation === 'Good Match', `Recommendation is high tier: ${mlJob.recommendation}`);
@@ -173,10 +175,10 @@ async function runTests() {
     assert(roleRes.data.data.jobs.every(j => j.career_role_title.includes('Machine Learning Engineer')), 'All filtered jobs match career_role_title');
 
     // 4.3 Location Filter
-    const locRes = await makeRequest('GET', '/api/jobs?location=New York');
+    const locRes = await makeRequest('GET', '/api/jobs?location=Bengaluru');
     assert(locRes.statusCode === 200, 'Filter by location returns 200');
-    assert(locRes.data.data.jobs.length > 0, 'Found jobs in New York');
-    assert(locRes.data.data.jobs.every(j => j.location.includes('New York')), 'All jobs match location');
+    assert(locRes.data.data.jobs.length > 0, 'Found jobs in Bengaluru');
+    assert(locRes.data.data.jobs.every(j => j.location.includes('Bengaluru')), 'All jobs match location');
 
     // 4.4 Work Mode Filter
     const wmRes = await makeRequest('GET', '/api/jobs?workMode=Remote');

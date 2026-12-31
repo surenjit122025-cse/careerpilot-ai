@@ -38,9 +38,9 @@ jobs:
         working-directory: backend
         run: npm ci
 
-      - name: Run backend tests (82 tests must pass)
+      - name: Run full backend test suite (19 suites)
         working-directory: backend
-        run: npm test
+        run: npm run test:all
 
       # ── Frontend ─────────────────────────────────────────────────────────────
       - name: Cache frontend node_modules
@@ -54,6 +54,14 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Lint frontend (oxlint)
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run frontend UI tests (Vitest)
+        working-directory: frontend
+        run: npm test
 
       - name: Build frontend
         working-directory: frontend

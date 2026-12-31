@@ -1,8 +1,7 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useEffect, useRef } from 'react';
 import {
   User,
-  GraduationCap,
+  Camera,
   Compass,
   Code,
   Save,
@@ -12,17 +11,19 @@ import {
   AlertCircle,
   X,
   MapPin,
-  Building,
   Briefcase,
-  Layers,
-  Sparkles,
   Search,
-  Award
+  Award,
+  Share2,
+  ExternalLink,
+  Check,
+  QrCode
 } from 'lucide-react';
 import { profileService } from '../services/profileService';
 import { useAuth } from '../context/AuthContext';
-import LinkedInImportModal from '../components/profile/LinkedInImportModal';
-import LinkedInIcon from '../components/common/LinkedInIcon';
+import UserAvatar from '../components/common/UserAvatar';
+import CustomSelect from '../components/common/CustomSelect';
+import PortfolioQrModal from '../components/common/PortfolioQrModal';
 
 const PROFICIENCY_OPTIONS = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
@@ -44,20 +45,25 @@ const EXPERIENCE_LEVEL_OPTIONS = [
 ];
 
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const avatarInputRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('personal'); // 'personal' | 'career' | 'skills'
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
-  const [isLinkedInModalOpen, setIsLinkedInModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [portfolioCopied, setPortfolioCopied] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
 
   // Form State
   const [profile, setProfile] = useState({
+    id: '',
     fullName: '',
     headline: '',
     bio: '',
+    avatarUrl: '',
     location: '',
     college: '',
     degree: '',
@@ -76,57 +82,61 @@ export default function ProfilePage() {
   // Skills State
   const [skills, setSkills] = useState([]);
   const [catalogSkills, setCatalogSkills] = useState([]);
-  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogSearch] = useState('');
   const [selectedAddSkillId, setSelectedAddSkillId] = useState('');
   const [selectedProficiency, setSelectedProficiency] = useState('Intermediate');
   const [addingSkill, setAddingSkill] = useState(false);
 
   // Input helpers
-  const [newDomain, setNewDomain] = useState('');
   const [newRole, setNewRole] = useState('');
   const [newLocation, setNewLocation] = useState('');
 
   // Fetch initial profile & skills
-  const loadProfile = async () => {
-    try {
-      setLoading(true);
-      const [profileData, catalogData] = await Promise.all([
-        profileService.getProfile(),
-        profileService.getTaxonomySkills('', 100).catch(() => []),
-      ]);
-
-      if (profileData) {
-        setProfile({
-          fullName: profileData.full_name || '',
-          headline: profileData.headline || '',
-          bio: profileData.bio || '',
-          location: profileData.location || '',
-          college: profileData.college || '',
-          degree: profileData.degree || '',
-          branch: profileData.branch || '',
-          graduationYear: profileData.graduation_year || 2026,
-          currentYear: profileData.current_year || '3rd Year (Junior)',
-          experienceLevel: profileData.experience_level || 'Student / Fresher (No formal experience)',
-          workPreference: profileData.work_preference || 'Flexible',
-          interestedDomains: Array.isArray(profileData.interested_domains) ? profileData.interested_domains : [],
-          preferredRoles: Array.isArray(profileData.preferred_roles) ? profileData.preferred_roles : [],
-          preferredLocations: Array.isArray(profileData.preferred_locations) ? profileData.preferred_locations : [],
-          onboardingCompleted: profileData.onboarding_completed || false,
-          careerReadinessScore: profileData.career_readiness_score || 0,
-        });
-
-        setSkills(profileData.skills || []);
-      }
-      setCatalogSkills(catalogData || []);
-    } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'Failed to load profile details.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadProfile();
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const [profileData, catalogData] = await Promise.all([
+          profileService.getProfile(),
+          profileService.getTaxonomySkills('', 100).catch(() => []),
+        ]);
+
+        if (active && profileData) {
+          setProfile({
+            id: profileData.id || '',
+            fullName: profileData.full_name || '',
+            headline: profileData.headline || '',
+            bio: profileData.bio || '',
+            avatarUrl: profileData.avatar_url || '',
+            location: profileData.location || '',
+            college: profileData.college || '',
+            degree: profileData.degree || '',
+            branch: profileData.branch || '',
+            graduationYear: profileData.graduation_year || 2026,
+            currentYear: profileData.current_year || '3rd Year (Junior)',
+            experienceLevel: profileData.experience_level || 'Student / Fresher (No formal experience)',
+            workPreference: profileData.work_preference || 'Flexible',
+            interestedDomains: Array.isArray(profileData.interested_domains) ? profileData.interested_domains : [],
+            preferredRoles: Array.isArray(profileData.preferred_roles) ? profileData.preferred_roles : [],
+            preferredLocations: Array.isArray(profileData.preferred_locations) ? profileData.preferred_locations : [],
+            onboardingCompleted: profileData.onboarding_completed || false,
+            careerReadinessScore: profileData.career_readiness_score || 0,
+          });
+          setSkills(profileData.skills || []);
+        }
+        if (active) setCatalogSkills(catalogData || []);
+      } catch (err) {
+        if (active) {
+          setErrorMsg(err.response?.data?.message || 'Failed to load profile details.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Save profile updates
@@ -137,17 +147,71 @@ export default function ProfilePage() {
       setErrorMsg('');
       setSuccessMsg('');
 
-      const res = await profileService.updateProfile({
+      await profileService.updateProfile({
         ...profile,
         graduationYear: parseInt(profile.graduationYear, 10) || null,
       });
 
       setSuccessMsg('Profile updated successfully!');
+      await refreshUser?.();
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err) {
       setErrorMsg(err.response?.data?.message || 'Failed to update profile.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Handle profile picture upload
+  const handleAvatarSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type)) {
+      setErrorMsg('Unsupported image format. Please choose a JPG, PNG, WebP, or GIF image.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setErrorMsg('Profile picture must be under 3 MB.');
+      e.target.value = '';
+      return;
+    }
+
+    try {
+      setUploadingAvatar(true);
+      setErrorMsg('');
+      setSuccessMsg('');
+      const data = await profileService.uploadAvatar(file);
+      setProfile((prev) => ({
+        ...prev,
+        avatarUrl: data?.avatar_url || data?.profile?.avatar_url || '',
+      }));
+      await refreshUser?.();
+      setSuccessMsg('Profile picture updated successfully!');
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'Failed to upload profile picture.');
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    try {
+      setUploadingAvatar(true);
+      setErrorMsg('');
+      await profileService.removeAvatar();
+      setProfile((prev) => ({ ...prev, avatarUrl: '' }));
+      await refreshUser?.();
+      setSuccessMsg('Profile picture removed.');
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'Failed to remove profile picture.');
+    } finally {
+      setUploadingAvatar(false);
     }
   };
 
@@ -225,11 +289,37 @@ export default function ProfilePage() {
 
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative z-10">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-2xl shadow-lg shadow-indigo-600/30">
-              {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'U'}
+            <div className="relative group shrink-0">
+              <UserAvatar
+                src={profile.avatarUrl}
+                name={profile.fullName}
+                email={user?.email}
+                size="lg"
+                className="shadow-lg shadow-indigo-600/30"
+              />
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={() => avatarInputRef.current?.click()}
+                title="Upload profile picture"
+                className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white border-2 border-slate-900 flex items-center justify-center shadow-md transition cursor-pointer disabled:opacity-50"
+              >
+                {uploadingAvatar ? (
+                  <span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={handleAvatarSelected}
+                className="hidden"
+              />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold text-white tracking-tight">{profile.fullName || 'Student Candidate'}</h1>
                 {profile.onboardingCompleted ? (
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-medium flex items-center gap-1">
@@ -245,7 +335,7 @@ export default function ProfilePage() {
               <p className="text-xs text-slate-400 mt-1">
                 {profile.headline || `${profile.degree || 'Student'} • ${profile.college || 'Higher Education'}`}
               </p>
-              <p className="text-[11px] text-slate-500 flex items-center gap-2 mt-1">
+              <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2 mt-1">
                 <span>{user?.email}</span>
                 {profile.location && (
                   <>
@@ -257,6 +347,70 @@ export default function ProfilePage() {
                   </>
                 )}
               </p>
+              <div className="flex flex-wrap items-center gap-2 mt-2">
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition cursor-pointer disabled:opacity-50"
+                >
+                  <Camera className="w-3 h-3 text-indigo-400" />
+                  <span>{profile.avatarUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                </button>
+                {profile.avatarUrl && (
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={handleRemoveAvatar}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-400 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remove</span>
+                  </button>
+                )}
+                {profile.id && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const url = `${window.location.origin}/portfolio/${profile.id}`;
+                        try {
+                          await navigator.clipboard.writeText(url);
+                          setPortfolioCopied(true);
+                          setSuccessMsg('Public portfolio link copied to clipboard!');
+                          setTimeout(() => {
+                            setPortfolioCopied(false);
+                            setSuccessMsg('');
+                          }, 3000);
+                        } catch {
+                          setErrorMsg(`Copy link: ${url}`);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 px-2.5 py-1 text-[11px] font-semibold text-indigo-300 transition cursor-pointer"
+                    >
+                      {portfolioCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Share2 className="w-3 h-3" />}
+                      <span>{portfolioCopied ? 'Link Copied' : 'Copy Portfolio Link'}</span>
+                    </button>
+                    <a
+                      href={`/portfolio/${profile.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition"
+                    >
+                      <ExternalLink className="w-3 h-3 text-indigo-400" />
+                      <span>Preview Portfolio</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setQrModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition cursor-pointer"
+                    >
+                      <QrCode className="w-3 h-3 text-indigo-400" />
+                      <span>QR Badge</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
@@ -309,15 +463,6 @@ export default function ProfilePage() {
           >
             <Code className="w-4 h-4" />
             <span>Skills Inventory ({skills.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsLinkedInModalOpen(true)}
-            className="ml-auto px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0077b5] hover:bg-[#006097] text-white flex items-center gap-2 shadow-md shadow-blue-500/20 transition"
-          >
-            <LinkedInIcon className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Import LinkedIn</span>
           </button>
         </div>
       </div>
@@ -429,17 +574,14 @@ export default function ProfilePage() {
 
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-300">Current Standing</label>
-              <select
+              <CustomSelect
+                size="sm"
+                searchable={false}
                 value={profile.currentYear}
-                onChange={(e) => setProfile({ ...profile, currentYear: e.target.value })}
-                className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500"
-              >
-                {CURRENT_YEAR_OPTIONS.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setProfile({ ...profile, currentYear: val })}
+                ariaLabel="Current Academic Standing"
+                options={CURRENT_YEAR_OPTIONS.map((y) => ({ value: y, label: y }))}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -479,32 +621,26 @@ export default function ProfilePage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-slate-300">Experience Level</label>
-                <select
+                <CustomSelect
+                  size="sm"
+                  searchable={false}
                   value={profile.experienceLevel}
-                  onChange={(e) => setProfile({ ...profile, experienceLevel: e.target.value })}
-                  className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500"
-                >
-                  {EXPERIENCE_LEVEL_OPTIONS.map((exp) => (
-                    <option key={exp} value={exp}>
-                      {exp}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setProfile({ ...profile, experienceLevel: val })}
+                  ariaLabel="Experience Level"
+                  options={EXPERIENCE_LEVEL_OPTIONS.map((exp) => ({ value: exp, label: exp }))}
+                />
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-slate-300">Work Preference</label>
-                <select
+                <CustomSelect
+                  size="sm"
+                  searchable={false}
                   value={profile.workPreference}
-                  onChange={(e) => setProfile({ ...profile, workPreference: e.target.value })}
-                  className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500"
-                >
-                  {WORK_PREFERENCE_OPTIONS.map((wp) => (
-                    <option key={wp} value={wp}>
-                      {wp}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setProfile({ ...profile, workPreference: val })}
+                  ariaLabel="Work Preference"
+                  options={WORK_PREFERENCE_OPTIONS.map((wp) => ({ value: wp, label: wp }))}
+                />
               </div>
             </div>
 
@@ -621,50 +757,42 @@ export default function ProfilePage() {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="md:col-span-2 space-y-1">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500" />
-                  <input
-                    type="text"
-                    value={catalogSearch}
-                    onChange={(e) => setCatalogSearch(e.target.value)}
-                    placeholder="Filter skills catalog..."
-                    className="w-full pl-8 pr-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white text-xs focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <select
+                <label className="text-[11px] text-slate-400 font-medium block">
+                  Select Skill ({filteredCatalog.length} available)
+                </label>
+                <CustomSelect
+                  size="sm"
+                  searchable
+                  icon={Search}
                   value={selectedAddSkillId}
-                  onChange={(e) => setSelectedAddSkillId(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500 mt-1"
-                >
-                  <option value="">Select a skill from catalog ({filteredCatalog.length} available)...</option>
-                  {filteredCatalog.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.category})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedAddSkillId}
+                  placeholder={`Select a skill from catalog (${filteredCatalog.length} available)...`}
+                  ariaLabel="Select a skill from catalog"
+                  options={filteredCatalog.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    badge: s.category,
+                  }))}
+                />
               </div>
 
               <div className="flex gap-2 items-end">
                 <div className="flex-1 space-y-1">
-                  <label className="text-[11px] text-slate-400 font-medium">Proficiency</label>
-                  <select
+                  <label className="text-[11px] text-slate-400 font-medium block">Proficiency</label>
+                  <CustomSelect
+                    size="sm"
+                    searchable={false}
                     value={selectedProficiency}
-                    onChange={(e) => setSelectedProficiency(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500"
-                  >
-                    {PROFICIENCY_OPTIONS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSelectedProficiency}
+                    ariaLabel="Proficiency level"
+                    options={PROFICIENCY_OPTIONS.map((p) => ({ value: p, label: p }))}
+                  />
                 </div>
                 <button
                   type="button"
                   disabled={!selectedAddSkillId || addingSkill}
                   onClick={handleAddSkill}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 disabled:opacity-50 h-[38px]"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 disabled:opacity-50 h-[34px]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{addingSkill ? 'Adding...' : 'Add'}</span>
@@ -697,17 +825,15 @@ export default function ProfilePage() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <select
-                        value={skill.proficiencyLevel}
-                        onChange={(e) => handleUpdateProficiency(skill.id, e.target.value)}
-                        className="bg-slate-900 border border-slate-800 rounded-lg text-[11px] text-indigo-300 px-2 py-1 focus:outline-none"
-                      >
-                        {PROFICIENCY_OPTIONS.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="min-w-[125px]">
+                        <CustomSelect
+                          value={skill.proficiencyLevel}
+                          size="xs"
+                          ariaLabel="Skill Proficiency"
+                          onChange={(val) => handleUpdateProficiency(skill.id, val)}
+                          options={PROFICIENCY_OPTIONS.map((p) => ({ value: p, label: p }))}
+                        />
+                      </div>
                       <button
                         type="button"
                         onClick={() => handleDeleteSkill(skill.id)}
@@ -723,12 +849,16 @@ export default function ProfilePage() {
           </div>
         </div>
       )}
-      {/* LinkedIn Import Modal */}
-      <LinkedInImportModal
-        isOpen={isLinkedInModalOpen}
-        onClose={() => setIsLinkedInModalOpen(false)}
-        onImportSuccess={() => loadProfileData()}
-      />
+
+      {profile.id && (
+        <PortfolioQrModal
+          isOpen={qrModalOpen}
+          onClose={() => setQrModalOpen(false)}
+          portfolioUrl={`${window.location.origin}/portfolio/${profile.id}`}
+          candidateName={profile.fullName || 'Student Candidate'}
+          headline={profile.headline || ''}
+        />
+      )}
     </div>
   );
 }

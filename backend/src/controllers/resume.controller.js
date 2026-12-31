@@ -3,6 +3,7 @@ import fs from 'fs';
 import { query } from '../config/db.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { extractTextFromFile, parseResumeText } from '../utils/resumeParser.js';
+import { isGeminiConfigured, generateGeminiJson } from '../services/geminiService.js';
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
 
@@ -519,21 +520,48 @@ export const improveResumeText = async (req, res, next) => {
       return sendError(res, 'Text must be at least 3 characters long.', 'BAD_REQUEST', 400);
     }
 
-    let result;
-    try {
-      const mlRes = await fetch(`${ML_SERVICE_URL}/ai/resume/improve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, section: section || 'bullet_point' }),
+    let result = null;
+    let engine = 'deterministic';
+
+    if (isGeminiConfigured()) {
+      const geminiResult = await generateGeminiJson({
+        systemPrompt:
+          'You are an ATS resume coach for software and data engineers. Rewrite the candidate text using strong action verbs and crisp XYZ/STAR impact framing WITHOUT inventing fake employers, degrees, or fabricated metrics (you may suggest metric placeholders like [X%] if helpful). Return JSON with keys: improved (string), changes (array of 2-3 short notes), action_verbs_added (array of 1-3 strong action verbs used).',
+        userPrompt: JSON.stringify({
+          section: section || 'experience',
+          original_text: text.trim().slice(0, 1500),
+        }),
+        maxOutputTokens: 700,
       });
 
-      if (mlRes.ok) {
-        result = await mlRes.json();
-      } else {
+      if (geminiResult && typeof geminiResult.improved === 'string' && geminiResult.improved.trim()) {
+        result = {
+          original: text,
+          improved: geminiResult.improved.trim(),
+          changes: Array.isArray(geminiResult.changes) ? geminiResult.changes.slice(0, 4) : ['Enhanced action framing and clarity'],
+          action_verbs_added: Array.isArray(geminiResult.action_verbs_added) ? geminiResult.action_verbs_added.slice(0, 4) : [],
+        };
+        engine = 'gemini';
+      }
+    }
+
+    if (!result) {
+      try {
+        const mlRes = await fetch(`${ML_SERVICE_URL}/ai/resume/improve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, section: section || 'bullet_point' }),
+        });
+
+        if (mlRes.ok) {
+          result = await mlRes.json();
+          engine = 'ml-service';
+        } else {
+          result = calculateFallbackImprovement(text);
+        }
+      } catch {
         result = calculateFallbackImprovement(text);
       }
-    } catch {
-      result = calculateFallbackImprovement(text);
     }
 
     return sendSuccess(res, 'Resume statement improved successfully.', {
@@ -541,6 +569,7 @@ export const improveResumeText = async (req, res, next) => {
       improved: result.improved,
       changes: result.changes,
       action_verbs_added: result.action_verbs_added,
+      engine,
       disclaimer: 'AI-generated recommendations should be reviewed for factual accuracy before applying.',
     });
   } catch (error) {
@@ -675,6 +704,97 @@ export const saveResumeBuilder = async (req, res, next) => {
     }
     builderDrafts.set(userId, resumeData);
     return sendSuccess(res, 'Resume builder state saved successfully', { savedAt: new Date().toISOString() }, 200);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/resume/tailor
+ * Tailors resume summary and suggests ATS keywords for a target role / job description
+ */
+export const tailorResumeDraft = async (req, res, next) => {
+  try {
+    const {
+      targetRole = 'Software Engineer',
+      jobDescription = '',
+      summary = '',
+      skills = {},
+      experience = [],
+    } = req.body || {};
+
+    if (!String(targetRole).trim() && !String(jobDescription).trim()) {
+      return sendError(res, 'Target role or job description is required.', 'VALIDATION_ERROR', 400);
+    }
+
+    const flatSkills = Array.isArray(skills)
+      ? skills
+      : [
+          ...(skills?.languages || []),
+          ...(skills?.frameworks || []),
+          ...(skills?.tools || []),
+        ].filter(Boolean);
+
+    let result = null;
+    let engine = 'deterministic';
+
+    if (isGeminiConfigured()) {
+      const geminiResult = await generateGeminiJson({
+        systemPrompt:
+          'You are a senior technical recruiter and ATS resume coach. Tailor a candidate summary and suggest missing high-signal ATS keywords for the target role/JD WITHOUT inventing fake experience or metrics. Return JSON with keys: tailoredSummary (string, 45-85 words), recommendedKeywords (array of 4-8 concise skill strings not already in currentSkills), bulletTips (array of 2-3 short actionable bullet tweaks).',
+        userPrompt: JSON.stringify({
+          targetRole: String(targetRole).trim().slice(0, 140),
+          jobDescription: String(jobDescription).trim().slice(0, 1600),
+          currentSummary: String(summary).trim().slice(0, 1000),
+          currentSkills: flatSkills.slice(0, 25),
+          recentRoles: (experience || []).slice(0, 3).map((e) => e.title || e.role).filter(Boolean),
+        }),
+        maxOutputTokens: 800,
+      });
+
+      if (geminiResult && typeof geminiResult.tailoredSummary === 'string' && geminiResult.tailoredSummary.trim()) {
+        result = {
+          tailoredSummary: geminiResult.tailoredSummary.trim(),
+          recommendedKeywords: Array.isArray(geminiResult.recommendedKeywords)
+            ? geminiResult.recommendedKeywords.map(String).filter(Boolean).slice(0, 8)
+            : [],
+          bulletTips: Array.isArray(geminiResult.bulletTips)
+            ? geminiResult.bulletTips.map(String).filter(Boolean).slice(0, 3)
+            : [],
+        };
+        engine = 'gemini';
+      }
+    }
+
+    if (!result) {
+      const roleLabel = String(targetRole).trim() || 'Software Engineer';
+      const roleLower = `${roleLabel} ${jobDescription}`.toLowerCase();
+      const keywordPool = roleLower.includes('ml') || roleLower.includes('ai') || roleLower.includes('data')
+        ? ['Python', 'PyTorch', 'FastAPI', 'SQL', 'Docker', 'Model Evaluation', 'REST APIs']
+        : roleLower.includes('frontend') || roleLower.includes('react')
+        ? ['TypeScript', 'React', 'Next.js', 'Tailwind CSS', 'Web Accessibility', 'Playwright', 'REST APIs']
+        : ['TypeScript', 'Node.js', 'PostgreSQL', 'Redis', 'Docker', 'CI/CD', 'System Design'];
+
+      const existingSet = new Set(flatSkills.map((s) => String(s).toLowerCase()));
+      const recommendedKeywords = keywordPool.filter((kw) => !existingSet.has(kw.toLowerCase())).slice(0, 6);
+      const topHighlight = flatSkills.slice(0, 4).join(', ') || 'full-stack engineering';
+
+      result = {
+        tailoredSummary: summary?.trim()
+          ? `${summary.trim()} Focused on ${roleLabel} deliverables across ${topHighlight} with measurable reliability and clean architecture.`
+          : `Results-oriented ${roleLabel} experienced in ${topHighlight}. Proven track record of shipping scalable, well-tested production systems and collaborating across engineering teams to improve latency and delivery speed.`,
+        recommendedKeywords,
+        bulletTips: [
+          `Mirror exact keywords from ${roleLabel} requirements inside your top 2 experience bullets.`,
+          'Quantify impact with latency, throughput, test coverage, or user metrics using Google XYZ framing.',
+        ],
+      };
+    }
+
+    return sendSuccess(res, 'Resume draft tailored successfully.', {
+      ...result,
+      engine,
+    });
   } catch (error) {
     next(error);
   }

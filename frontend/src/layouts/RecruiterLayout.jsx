@@ -1,7 +1,9 @@
 import Logo from '../components/common/Logo';
-import { useState, useEffect } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import UserAvatar from '../components/common/UserAvatar';
+import { useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   LayoutDashboard,
   Briefcase,
@@ -14,7 +16,6 @@ import {
   Menu,
   X,
   Sparkles,
-  ChevronRight,
   ShieldCheck,
 } from 'lucide-react';
 import { APP_NAME } from '../utils/constants';
@@ -30,16 +31,9 @@ const RECRUITER_LINKS = [
 export default function RecruiterLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
 
   const { isDark, toggleTheme } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  
-
-  useEffect(() => {
-    setSidebarOpen(false);
-  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -89,6 +83,7 @@ export default function RecruiterLayout() {
                 <NavLink
                   key={link.path}
                   to={link.path}
+                  onClick={() => setSidebarOpen(false)}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
                       isActive
@@ -112,19 +107,41 @@ export default function RecruiterLayout() {
             <span>Fair Ranking Active (Zero demographic bias)</span>
           </div>
 
-          <div className="flex items-center justify-between pt-1">
-            <div className="overflow-hidden">
-              <div className="text-xs font-bold text-white truncate">{user?.fullName || 'Recruiter'}</div>
-              <div className="text-[11px] text-slate-400 truncate">{user?.email}</div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <UserAvatar
+                src={user?.avatarUrl}
+                name={user?.fullName || 'Recruiter'}
+                email={user?.email}
+                size="sm"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">{user?.fullName || 'Recruiter'}</div>
+                <div className="text-[11px] text-slate-400 truncate">{user?.email}</div>
+              </div>
             </div>
 
-            <button
-              onClick={handleLogout}
-              className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-all cursor-pointer"
+                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                aria-label="Toggle theme"
+              >
+                {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>

@@ -49,22 +49,21 @@ CareerPilot AI unifies the entire career readiness lifecycle into a single auton
 
 | Category | Features Implemented & Verified |
 | :--- | :--- |
-| **Authentication & RBAC** | JWT Access (15m) & Refresh Tokens (7d) in httpOnly cookies, Role-Based Access Control (`STUDENT`, `RECRUITER`, `ADMIN`), rate limiting against brute-force attacks. |
-| **Profile & Onboarding** | Multi-step candidate wizard, target career selection, domain interests, location preferences, and skill verification. |
-| **Resume Parsing & ATS** | PDF/DOCX parsing (Mammoth, pdf-parse), ATS scoring (0–100), section detection, action verb density, and instant actionable rewrite suggestions. |
-| **Career Recommender** | Vector similarity and weighted cosine matching comparing student skills against 10+ canonical benchmark roles with market demand indexing. |
+| **Authentication & RBAC** | JWT Access (15m) & Refresh Tokens (7d) in httpOnly cookies, 6-digit Email OTP sign-in/verification (Resend), Role-Based Access Control (`STUDENT`, `RECRUITER`, `ADMIN`), rate limiting against brute-force attacks. |
+| **Profile & Portfolio QR** | Multi-step candidate wizard, profile avatar upload, shareable public portfolio (`/portfolio/:id`), verified skill certificates, Print/PDF portfolio & scannable PNG **QR Badge**. |
+| **Resume Parsing, ATS & Builder** | PDF/DOCX parsing (`Mammoth`, `pdf-parse`), ATS scoring (0–100), **3 ATS-safe Resume Templates** (*Modern Tech*, *Classic Executive*, *Compact 1-Page*), AI bullet rewriter & **AI Job/JD Tailorer**. |
+| **Career Recommender** | Vector similarity and weighted cosine matching comparing student skills against canonical benchmark roles with market demand indexing. |
 | **Skill Gap Engine** | Directed Acyclic Graph (DAG) dependency mapping, prerequisite analysis, and prioritized missing skill rankings (`Critical`, `High`, `Medium`, `Low`). |
-| **Personalized Roadmaps**| Weekly milestone generation, task progression toggles, estimated completion hours, and dynamic readiness recalibration. |
-| **Skill Assessments** | Time-limited timed quizzes, randomized question pools, automated grading, and verified skill badge assignment upon achieving ≥ 80%. |
-| **Project Engine** | Industry-grade blueprints with problem statements, milestone architectures, tech stacks, and career impact ratings. |
-| **Job Portal & Matching**| Full search, multi-faceted filtering (role, location, experience, mode), semantic job matching with explainable fit rationales. |
-| **Application Tracker** | 6-stage Kanban board (`SAVED`, `APPLIED`, `ASSESSMENT`, `INTERVIEW`, `REJECTED`, `OFFER`), conversion analytics, and interview date reminders. |
-| **AI Mock Interview** | Interactive voice/text session evaluating 7 dimensions: Technical Accuracy, Communication, Completeness, Clarity, Relevance, Problem Solving, Confidence. |
-| **AI Career Assistant** | Context-aware chat agent with conversation history, grounded strictly in the student's actual profile, resume, roadmap, and test scores. |
-| **Recruiter Portal** | Company requisition manager, candidate talent pool search, explainable ranking, and application pipeline management. |
-| **Admin Control Plane** | Platform-wide metrics, user/recruiter suspension, canonical taxonomy CRUD, and content moderation queue. |
-| **Notification Center** | In-app alerts, simulated email dispatch, unread counters, category preferences, and automated deadline reminders. |
-| **Career Analytics** | Recharts visual analytics: Career readiness trajectory, score deltas ("+18% SQL score this month"), learning hours, and interview radar charts. |
+| **Personalized Roadmaps**| Gemini-personalized milestone generation, prerequisite progression, estimated completion hours, and dynamic readiness recalibration. |
+| **Skill Assessments** | Adaptive **25-question** competency verification tests across 10+ technical subjects (Easy/Medium/Hard adaptation) with downloadable certificates. |
+| **Project Engine** | AI-curated & custom project blueprints, milestone architectures, GitHub repo URL validation + live stack check. |
+| **Job Portal & Matching**| Full search, multi-faceted filtering across **30+ India tech employers** with original logos, semantic job matching, **SAVED** bookmark sync & **AI Role Prep Brief**. |
+| **Application Tracker** | 6-stage Kanban board (`SAVED`, `APPLIED`, `ASSESSMENT`, `INTERVIEW`, `REJECTED`, `OFFER`), email confirmation alerts, CSV export & **India CTC / Offer Comparison Calculator**. |
+| **AI Mock Interview** | Interactive voice/text rounds evaluating 7 rubric dimensions, **Algorithm/SQL Code Scratchpad + AI Code Review**, and Markdown/PDF transcript export. |
+| **AI Career Assistant** | Context-aware chat agent (Gemini + deterministic fallback) grounded in student profile, resume, roadmap, and assessments. |
+| **Recruiter Portal** | Company requisition manager, qualification-ranked candidate pipeline, CSV shortlist export, **3-candidate side-by-side comparison**, and **Interview Slot Scheduler**. |
+| **Admin Control Plane** | Platform-wide metrics + CSV export, user/recruiter verification, canonical taxonomy CRUD, and content moderation queue. |
+| **Notifications & Data** | WebSocket real-time alerts, email triggers, category preferences, Career Analytics PDF/CSV reports, and portable **JSON Career Data Backup**. |
 
 ---
 
@@ -204,6 +203,7 @@ All API endpoints are prefixed with `/api` and return standardized JSON response
 
 ### Resume & Career Discovery (`/api/resume`, `/api/career`, `/api/skills`)
 - `POST /resume/upload`: Upload PDF/DOCX (5MB max) with UUID sanitization.
+- `POST /resume/tailor`: Tailor resume summary and ATS keywords to a target role or JD.
 - `GET /career/recommendations`: Calculate top matching career roles.
 - `GET /skills/gap`: Compute DAG-based missing skill gaps and priorities.
 
@@ -219,10 +219,13 @@ All API endpoints are prefixed with `/api` and return standardized JSON response
 - `GET /applications`: Kanban pipeline tracking (`SAVED` to `OFFER`).
 - `GET /recruiter/candidates`: Fair candidate ranking without protected attributes.
 
-### Mock Interviews & Assistant (`/api/interviews`, `/api/assistant`)
+### Mock Interviews, Assistant & API Docs (`/api/interviews`, `/api/assistant`, `/api/docs`)
 - `POST /interviews/start`: Launch 7-dimension simulated technical/behavioral interview.
 - `POST /interviews/:id/answer`: Submit answer, receive instant feedback and scoring.
+- `POST /interviews/:id/code-review`: Submit code solution for automated technical review.
 - `POST /assistant/conversations/:id/messages`: Context-aware career copilot.
+- `POST /assistant/job-prep`: Generate role-specific interview preparation briefs.
+- `GET /docs` & `GET /openapi.json`: Interactive OpenAPI 3.0.3 explorer and machine-readable spec.
 
 ---
 
@@ -264,17 +267,25 @@ psql -U postgres -d careerpilot -f database/schema.sql
 psql -U postgres -d careerpilot -f database/seed.sql
 ```
 
-### Step 4: Start Services
+### Step 4: Start Services (One-Command Option or Separate Terminals)
+```bash
+# Quick 1-command start from repository root (Backend Port 5000 + Frontend Port 5173):
+npm run dev
+```
+
+Or launch services individually:
 ```bash
 # Terminal 1: Backend API (Port 5000)
 cd backend && npm run dev
 
-# Terminal 2: ML Inference Engine (Port 8000)
+# Terminal 2: ML Inference Engine (Port 8000, optional)
 cd ml-service && uvicorn app.main:app --port 8000 --reload
 
 # Terminal 3: Frontend Client (Port 5173)
 cd frontend && npm run dev
 ```
+
+Note: When PostgreSQL is not running locally, the backend automatically operates in **persistent local store mode** (`backend/data/store.json`).
 
 ---
 
@@ -297,17 +308,22 @@ All 5 containers (`postgres`, `redis`, `ml-service`, `backend`, `frontend`) run 
 
 ## 12. Automated Testing & Verification
 
-Execute the unified backend security and API validation suite:
+Execute all verification suites from the repository root or individual packages:
 
 ```bash
-cd backend
+# Full backend 19-suite integration & security suite + frontend Vitest UI tests
 npm test
+
+# Individual suites:
+cd backend && npm run test:all
+cd frontend && npm run lint && npm test && npm run build
+node scripts/validate-deployment.js
 ```
 
-**Results**:
-- **Total Tests**: 82 / 82 Passed (100% Pass Rate).
-- **Security Tests**: Zero password leakages, rate limiting verified (HTTP 429), SQL injection attacks strictly blocked, file upload extensions restricted.
-- **AI Robustness**: Zero crashes on empty skills, invalid resumes, missing profiles, or malformed job descriptions.
+**Verification Coverage**:
+- **Backend (`npm run test:all`)**: **19/19 integration & security test suites** (Auth/OTP, Resume & AI Tailor, Assessments, Roadmaps, Jobs, Applications, Interviews & Code Review, Assistant, Recruiter, Admin, Security).
+- **Frontend (`npm run lint`, `npm test`, `npm run build`)**: Zero-warning `oxlint`, `Vitest` UI component tests, and Vite production bundle + PWA manifest.
+- **Deployment (`validate-deployment.js`)**: **67/67 container, Nginx, security & config checks (100%)**.
 
 ---
 

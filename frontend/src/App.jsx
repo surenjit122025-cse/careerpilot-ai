@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -6,89 +7,96 @@ import RootLayout from './layouts/RootLayout';
 import StudentLayout from './layouts/StudentLayout';
 import RecruiterLayout from './layouts/RecruiterLayout';
 import AdminLayout from './layouts/AdminLayout';
-import HomePage from './pages/HomePage';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
 import ProtectedRoute from './components/ProtectedRoute';
-import PlaceholderPage from './pages/PlaceholderPage';
-import Onboarding from './pages/Onboarding';
-import ProfilePage from './pages/ProfilePage';
-import SettingsPage from './pages/SettingsPage';
-import Dashboard from './pages/student/Dashboard';
-import Resume from './pages/student/Resume';
-import ResumeBuilder from './pages/student/ResumeBuilder';
-import CareerRecommendations from './pages/student/CareerRecommendations';
-import SkillGapAnalysis from './pages/student/SkillGapAnalysis';
-import Roadmap from './pages/student/Roadmap';
-import Assessments from './pages/student/Assessments';
-import Projects from './pages/student/Projects';
-import Jobs from './pages/student/Jobs';
-import Applications from './pages/student/Applications';
-import Interviews from './pages/student/Interviews';
-import Assistant from './pages/student/Assistant';
-import Notifications from './pages/student/Notifications';
-import Analytics from './pages/student/Analytics';
-import RecruiterDashboard from './pages/recruiter/Dashboard';
-import RecruiterJobs from './pages/recruiter/Jobs';
-import RecruiterJobCreate from './pages/recruiter/JobCreate';
-import RecruiterCandidates from './pages/recruiter/Candidates';
-import RecruiterCandidateDetail from './pages/recruiter/CandidateDetail';
-import AdminDashboard from './pages/admin/Dashboard';
-import AdminUsers from './pages/admin/Users';
-import AdminCompaniesJobs from './pages/admin/CompaniesJobs';
-import AdminTaxonomy from './pages/admin/Taxonomy';
-import AdminAssessmentsProjects from './pages/admin/AssessmentsProjects';
-import AdminModeration from './pages/admin/Moderation';
+import ErrorBoundary from './components/common/ErrorBoundary';
+
+const HomePage = lazy(() => import('./pages/HomePage'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const LegalPage = lazy(() => import('./pages/LegalPage'));
+const CareersCatalog = lazy(() => import('./pages/catalog/CareersCatalog'));
+const SkillsCatalog = lazy(() => import('./pages/catalog/SkillsCatalog'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const PublicPortfolio = lazy(() => import('./pages/PublicPortfolio'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const Dashboard = lazy(() => import('./pages/student/Dashboard'));
+const Resume = lazy(() => import('./pages/student/Resume'));
+const ResumeBuilder = lazy(() => import('./pages/student/ResumeBuilder'));
+const CareerRecommendations = lazy(() => import('./pages/student/CareerRecommendations'));
+const SkillGapAnalysis = lazy(() => import('./pages/student/SkillGapAnalysis'));
+const Roadmap = lazy(() => import('./pages/student/Roadmap'));
+const Assessments = lazy(() => import('./pages/student/Assessments'));
+const Projects = lazy(() => import('./pages/student/Projects'));
+const Jobs = lazy(() => import('./pages/student/Jobs'));
+const Applications = lazy(() => import('./pages/student/Applications'));
+const Interviews = lazy(() => import('./pages/student/Interviews'));
+const Assistant = lazy(() => import('./pages/student/Assistant'));
+const Notifications = lazy(() => import('./pages/student/Notifications'));
+const Analytics = lazy(() => import('./pages/student/Analytics'));
+const RecruiterDashboard = lazy(() => import('./pages/recruiter/Dashboard'));
+const RecruiterJobs = lazy(() => import('./pages/recruiter/Jobs'));
+const RecruiterJobCreate = lazy(() => import('./pages/recruiter/JobCreate'));
+const RecruiterCandidates = lazy(() => import('./pages/recruiter/Candidates'));
+const RecruiterCandidateDetail = lazy(() => import('./pages/recruiter/CandidateDetail'));
+const RecruiterCompany = lazy(() => import('./pages/recruiter/CompanyProfile'));
+const AdminDashboard = lazy(() => import('./pages/admin/Dashboard'));
+const AdminUsers = lazy(() => import('./pages/admin/Users'));
+const AdminCompaniesJobs = lazy(() => import('./pages/admin/CompaniesJobs'));
+const AdminTaxonomy = lazy(() => import('./pages/admin/Taxonomy'));
+const AdminAssessmentsProjects = lazy(() => import('./pages/admin/AssessmentsProjects'));
+const AdminModeration = lazy(() => import('./pages/admin/Moderation'));
+
+function RouteLoader() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center px-4">
+      <div className="flex flex-col items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <div className="w-8 h-8 rounded-full border-2 border-indigo-500/30 border-t-indigo-500 animate-spin" />
+        <span>Loading module...</span>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <WebSocketProvider>
-          <BrowserRouter>
-        <Routes>
-          {/* Public / Landing Page Routes under RootLayout */}
-          <Route element={<RootLayout />}>
-            <Route index element={<HomePage />} />
-            <Route path="login" element={<Login />} />
-            <Route path="register" element={<Register />} />
-            <Route path="forgot-password" element={<ForgotPassword />} />
-            <Route path="reset-password" element={<ResetPassword />} />
+    <ErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <WebSocketProvider>
+            <BrowserRouter>
+              <Suspense fallback={<RouteLoader />}>
+                <Routes>
+                {/* Standalone Shareable Public Student Portfolio */}
+                <Route path="/portfolio/:id" element={<PublicPortfolio />} />
 
-            {/* Onboarding Wizard (Distraction-free Full Screen Experience) */}
-            <Route
-              path="onboarding"
-              element={
-                <ProtectedRoute allowedRoles={['STUDENT']}>
-                  <Onboarding />
-                </ProtectedRoute>
-              }
-            />
+                {/* Public / Landing Page Routes under RootLayout */}
+                <Route element={<RootLayout />}>
+                  <Route index element={<HomePage />} />
+                  <Route path="login" element={<Login />} />
+                  <Route path="register" element={<Register />} />
+                  <Route path="forgot-password" element={<ForgotPassword />} />
+                  <Route path="reset-password" element={<ResetPassword />} />
 
-            {/* Public Taxonomy Explorer Fallbacks */}
-            <Route
-              path="catalog/careers"
-              element={
-                <PlaceholderPage
-                  title="Career Roles Catalog"
-                  phase="Career Explorer"
-                  description="Explore canonical tech roles with demanded skills, salary ranges, and market demand index."
-                />
-              }
-            />
-            <Route
-              path="catalog/skills"
-              element={
-                <PlaceholderPage
-                  title="Skills Taxonomy Catalog"
-                  phase="Phase 2 Taxonomy"
-                  description="Search through canonical technical skills categorized by language, framework, cloud, and AI."
-                />
-              }
-            />
-          </Route>
+                  {/* Onboarding Wizard (Distraction-free Full Screen Experience) */}
+                  <Route
+                    path="onboarding"
+                    element={
+                      <ProtectedRoute allowedRoles={['STUDENT']}>
+                        <Onboarding />
+                      </ProtectedRoute>
+                    }
+                  />
+
+                  {/* Public Taxonomy Explorers */}
+                  <Route path="catalog/careers" element={<CareersCatalog />} />
+                  <Route path="catalog/skills" element={<SkillsCatalog />} />
+                  <Route path="privacy" element={<LegalPage type="privacy" />} />
+                  <Route path="terms" element={<LegalPage type="terms" />} />
+                </Route>
 
           {/* Admin Governance Suite under AdminLayout */}
           <Route
@@ -120,7 +128,7 @@ export default function App() {
             <Route path="recruiter/jobs/edit/:id" element={<RecruiterJobCreate />} />
             <Route path="recruiter/candidates" element={<RecruiterCandidates />} />
             <Route path="recruiter/candidates/:id" element={<RecruiterCandidateDetail />} />
-            <Route path="recruiter/company" element={<RecruiterDashboard />} />
+            <Route path="recruiter/company" element={<RecruiterCompany />} />
           </Route>
 
           {/* Student Portal under StudentLayout (Sidebar Navigation) */}
@@ -181,33 +189,17 @@ export default function App() {
             <Route path="profile" element={<ProfilePage />} />
 
             {/* 14. Settings */}
-            <Route
-              path="settings"
-              element={
-                <PlaceholderPage
-                  title="Account & Security Settings"
-                  phase="Account Settings"
-                  description="Password update, security tokens, session management, and notification preferences."
-                />
-              }
-            />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
 
           {/* Catch-all 404 Route */}
-          <Route
-            path="*"
-            element={
-              <PlaceholderPage
-                title="Page Not Found"
-                phase="CareerPilot AI"
-                description="The page you requested does not exist."
-              />
-            }
-          />
+          <Route path="*" element={<NotFound />} />
         </Routes>
+            </Suspense>
           </BrowserRouter>
         </WebSocketProvider>
       </AuthProvider>
     </ThemeProvider>
+    </ErrorBoundary>
   );
 }

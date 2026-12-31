@@ -1,22 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Building2,
-  Briefcase,
   Search,
   PlusCircle,
   Trash2,
   ExternalLink,
   MapPin,
   Users,
-  CheckCircle2,
-  Clock,
-  Layers,
-  Sparkles,
   X,
-  Save,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import CustomSelect from '../../components/common/CustomSelect';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { adminService } from '../../services/adminService';
+import CompanyLogo from '../../components/common/CompanyLogo';
 
 export default function CompaniesJobs() {
   const [activeTab, setActiveTab] = useState('companies'); // 'companies' | 'jobs'
@@ -27,6 +24,7 @@ export default function CompaniesJobs() {
   // Search & Filter
   const [searchTerm, setSearchTerm] = useState('');
   const [jobStatusFilter, setJobStatusFilter] = useState('all');
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   // New Company Modal state
   const [showCreateCompanyModal, setShowCreateCompanyModal] = useState(false);
@@ -39,27 +37,19 @@ export default function CompaniesJobs() {
     description: '',
   });
 
-  useEffect(() => {
-    if (activeTab === 'companies') {
-      loadCompanies();
-    } else {
-      loadJobs();
-    }
-  }, [activeTab, jobStatusFilter]);
-
-  const loadCompanies = async () => {
+  const loadCompanies = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getCompanies({ search: searchTerm });
       setCompanies(res.companies || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load companies');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm]);
 
-  const loadJobs = async () => {
+  const loadJobs = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getJobs({
@@ -67,12 +57,38 @@ export default function CompaniesJobs() {
         status: jobStatusFilter,
       });
       setJobs(res.jobs || []);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load jobs');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm, jobStatusFilter]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        setLoading(true);
+        if (activeTab === 'companies') {
+          const res = await adminService.getCompanies({ search: searchTerm });
+          if (active) setCompanies(res.companies || []);
+        } else {
+          const res = await adminService.getJobs({
+            search: searchTerm,
+            status: jobStatusFilter,
+          });
+          if (active) setJobs(res.jobs || []);
+        }
+      } catch {
+        if (active) toast.error(activeTab === 'companies' ? 'Failed to load companies' : 'Failed to load jobs');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, jobStatusFilter, searchTerm]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -99,22 +115,27 @@ export default function CompaniesJobs() {
         description: '',
       });
       loadCompanies();
-    } catch (err) {
+    } catch {
       toast.error('Failed to create company');
     }
   };
 
-  const handleDeleteCompany = async (companyId) => {
-    if (!window.confirm('Delete this company? Associated jobs and recruiter affiliations will be affected.')) {
-      return;
-    }
-    try {
-      await adminService.deleteCompany(companyId);
-      toast.success('Company deleted');
-      setCompanies(companies.filter((c) => c.id !== companyId));
-    } catch (err) {
-      toast.error('Failed to delete company');
-    }
+  const handleDeleteCompany = (companyId) => {
+    setConfirmDialog({
+      title: 'Delete Company',
+      message: 'Delete this company? Associated jobs and recruiter affiliations will be affected.',
+      confirmLabel: 'Delete Company',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.deleteCompany(companyId);
+          toast.success('Company deleted');
+          setCompanies(companies.filter((c) => c.id !== companyId));
+        } catch {
+          toast.error('Failed to delete company');
+        }
+      },
+    });
   };
 
   const handleJobStatusChange = async (jobId, newStatus) => {
@@ -122,22 +143,27 @@ export default function CompaniesJobs() {
       await adminService.updateJobStatus(jobId, { status: newStatus });
       toast.success(`Job requisition status updated to ${newStatus}`);
       setJobs(jobs.map((j) => (j.id === jobId ? { ...j, status: newStatus } : j)));
-    } catch (err) {
+    } catch {
       toast.error('Failed to update job status');
     }
   };
 
-  const handleDeleteJob = async (jobId) => {
-    if (!window.confirm('Delete this job requisition? Applicants will no longer see this listing.')) {
-      return;
-    }
-    try {
-      await adminService.deleteJob(jobId);
-      toast.success('Job requisition deleted');
-      setJobs(jobs.filter((j) => j.id !== jobId));
-    } catch (err) {
-      toast.error('Failed to delete job');
-    }
+  const handleDeleteJob = (jobId) => {
+    setConfirmDialog({
+      title: 'Delete Job Requisition',
+      message: 'Delete this job requisition? Applicants will no longer see this listing.',
+      confirmLabel: 'Delete Job',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await adminService.deleteJob(jobId);
+          toast.success('Job requisition deleted');
+          setJobs(jobs.filter((j) => j.id !== jobId));
+        } catch {
+          toast.error('Failed to delete job');
+        }
+      },
+    });
   };
 
   return (
@@ -207,16 +233,20 @@ export default function CompaniesJobs() {
         {activeTab === 'jobs' && (
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-400">Status:</span>
-            <select
-              value={jobStatusFilter}
-              onChange={(e) => setJobStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-500"
-            >
-              <option value="all">All Statuses</option>
-              <option value="OPEN">OPEN</option>
-              <option value="CLOSED">CLOSED</option>
-              <option value="DRAFT">DRAFT</option>
-            </select>
+            <div className="min-w-[130px]">
+              <CustomSelect
+                value={jobStatusFilter}
+                size="xs"
+                ariaLabel="Filter jobs by status"
+                onChange={(val) => setJobStatusFilter(val)}
+                options={[
+                  { value: 'all', label: 'All Statuses' },
+                  { value: 'OPEN', label: 'OPEN' },
+                  { value: 'CLOSED', label: 'CLOSED' },
+                  { value: 'DRAFT', label: 'DRAFT' },
+                ]}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -236,9 +266,16 @@ export default function CompaniesJobs() {
             >
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-white">{c.name}</h3>
-                    <p className="text-xs text-rose-400 font-semibold">{c.industry || 'Technology'}</p>
+                  <div className="flex items-center gap-3">
+                    <CompanyLogo
+                      companyName={c.name}
+                      logoUrl={c.logo_url}
+                      size="sm"
+                    />
+                    <div>
+                      <h3 className="text-base font-bold text-white">{c.name}</h3>
+                      <p className="text-xs text-rose-400 font-semibold">{c.industry || 'Technology'}</p>
+                    </div>
                   </div>
                   <button
                     onClick={() => handleDeleteCompany(c.id)}
@@ -311,29 +348,33 @@ export default function CompaniesJobs() {
                     </td>
 
                     <td className="p-4">
-                      <div className="font-semibold text-white flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-indigo-400" />
-                        {j.company_name}
+                      <div className="flex items-center gap-2.5">
+                        <CompanyLogo
+                          companyName={j.company_name}
+                          logoUrl={j.company_logo_url}
+                          size="xs"
+                        />
+                        <div>
+                          <div className="font-semibold text-white">{j.company_name}</div>
+                          <div className="text-[11px] text-slate-400">{j.location} ({j.work_mode})</div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400">{j.location} ({j.work_mode})</div>
                     </td>
 
                     <td className="p-4">
-                      <select
-                        value={j.status}
-                        onChange={(e) => handleJobStatusChange(j.id, e.target.value)}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase border bg-slate-900 ${
-                          j.status === 'OPEN'
-                            ? 'text-emerald-400 border-emerald-500/30'
-                            : j.status === 'CLOSED'
-                            ? 'text-slate-400 border-slate-600'
-                            : 'text-amber-400 border-amber-500/30'
-                        }`}
-                      >
-                        <option value="OPEN">OPEN</option>
-                        <option value="CLOSED">CLOSED</option>
-                        <option value="DRAFT">DRAFT</option>
-                      </select>
+                      <div className="min-w-[105px]">
+                        <CustomSelect
+                          value={j.status}
+                          size="xs"
+                          ariaLabel="Job Status"
+                          onChange={(val) => handleJobStatusChange(j.id, val)}
+                          options={[
+                            { value: 'OPEN', label: 'OPEN' },
+                            { value: 'CLOSED', label: 'CLOSED' },
+                            { value: 'DRAFT', label: 'DRAFT' },
+                          ]}
+                        />
+                      </div>
                     </td>
 
                     <td className="p-4 font-bold text-slate-200">
@@ -460,6 +501,15 @@ export default function CompaniesJobs() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={confirmDialog?.onConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

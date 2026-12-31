@@ -1,5 +1,20 @@
+import fs from 'fs';
+import path from 'path';
 import { query } from '../config/db.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+
+function unlinkLocalAvatarIfExists(avatarUrl) {
+  if (!avatarUrl || typeof avatarUrl !== 'string' || !avatarUrl.startsWith('/uploads/avatars/')) return;
+  const filename = path.basename(avatarUrl);
+  const fullPath = path.join(process.cwd(), 'uploads', 'avatars', filename);
+  try {
+    if (fs.existsSync(fullPath)) {
+      fs.unlinkSync(fullPath);
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+}
 
 /**
  * GET /api/profile
@@ -62,6 +77,8 @@ export const updateProfile = async (req, res, next) => {
       full_name: 'full_name',
       headline: 'headline',
       bio: 'bio',
+      avatarUrl: 'avatar_url',
+      avatar_url: 'avatar_url',
       educationLevel: 'education_level',
       education_level: 'education_level',
       college: 'college',
@@ -289,6 +306,191 @@ export const deleteSkill = async (req, res, next) => {
     }
 
     return sendSuccess(res, 'Skill removed from your profile successfully.', { id });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/profile/avatar
+ * Uploads or replaces the student's profile picture.
+ */
+export const uploadAvatar = async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return sendError(res, 'No image file uploaded. Please select a JPG, PNG, or WebP photo.', 'BAD_REQUEST', 400);
+    }
+
+    const existingRes = await query(
+      'SELECT id, avatar_url FROM student_profiles WHERE user_id = $1',
+      [req.user.id]
+    );
+    if (existingRes.rows.length === 0) {
+      unlinkLocalAvatarIfExists(`/uploads/avatars/${req.file.filename}`);
+      return sendError(res, 'Student profile not found.', 'NOT_FOUND', 404);
+    }
+
+    const prevAvatarUrl = existingRes.rows[0].avatar_url;
+    const newAvatarUrl = `/uploads/avatars/${req.file.filename}`;
+
+    const updateRes = await query(
+      `UPDATE student_profiles
+       SET avatar_url = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE user_id = $2
+       RETURNING *`,
+      [newAvatarUrl, req.user.id]
+    );
+
+    if (prevAvatarUrl && prevAvatarUrl !== newAvatarUrl) {
+      unlinkLocalAvatarIfExists(prevAvatarUrl);
+    }
+
+    return sendSuccess(res, 'Profile picture updated successfully.', {
+      avatar_url: newAvatarUrl,
+      profile: updateRes.rows[0],
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * DELETE /api/profile/avatar
+ * Removes the student's profile picture.
+ */
+export const removeAvatar = async (req, res, next) => {
+  try {
+    const existingRes = await query(
+      'SELECT id, avatar_url FROM student_profiles WHERE user_id = $1',
+      [req.user.id]
+    );
+    if (existingRes.rows.length === 0) {
+      return sendError(res, 'Student profile not found.', 'NOT_FOUND', 404);
+    }
+
+    const prevAvatarUrl = existingRes.rows[0].avatar_url;
+
+    const updateRes = await query(
+      `UPDATE student_profiles
+       SET avatar_url = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE user_id = $2
+       RETURNING *`,
+      [null, req.user.id]
+    );
+
+    unlinkLocalAvatarIfExists(prevAvatarUrl);
+
+    return sendSuccess(res, 'Profile picture removed successfully.', {
+      avatar_url: null,
+      profile: updateRes.rows[0],
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/profile/public/:id
+ * Read-only public student portfolio endpoint exposing safe showcase fields only.
+ */
+export const getPublicPortfolio = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!id || typeof id !== 'string') {
+      return sendError(res, 'Portfolio ID is required.', 'VALIDATION_ERROR', 400);
+    }
+
+    const profileRes = await query('SELECT * FROM student_profiles WHERE id = $1', [id]);
+    if (profileRes.rows.length === 0) {
+      return sendError(res, 'Student portfolio not found.', 'NOT_FOUND', 404);
+    }
+
+    const p = profileRes.rows[0];
+    const parseJsonArray = (val) => {
+      if (Array.isArray(val)) return val;
+      if (typeof val === 'string') {
+        try {
+          const parsed = JSON.parse(val);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    };
+
+    const skillsRes = await query(
+      `SELECT ss.id, ss.proficiency_level, ss.verified, ss.created_at,
+              s.name, s.category
+       FROM student_skills ss
+       JOIN skills s ON ss.skill_id = s.id
+       WHERE ss.student_profile_id = $1
+       ORDER BY ss.verified DESC, ss.created_at DESC`,
+      [p.id]
+    );
+
+    const projectsRes = await query(
+      `SELECT id, title, description, tech_stack, github_url, demo_url, status, created_at
+       FROM projects
+       WHERE student_profile_id = $1
+       ORDER BY created_at DESC`,
+      [p.id]
+    );
+
+    let targetCareer = '';
+    if (p.target_career_id) {
+      try {
+        const roleRes = await query('SELECT title FROM career_roles WHERE id = $1', [p.target_career_id]);
+        targetCareer = roleRes.rows?.[0]?.title || '';
+      } catch {
+        targetCareer = '';
+      }
+    }
+    const preferredRoles = parseJsonArray(p.preferred_roles);
+    if (!targetCareer && preferredRoles.length > 0) {
+      targetCareer = preferredRoles[0];
+    }
+
+    const safeSkills = skillsRes.rows.map((sk) => ({
+      id: sk.id,
+      name: sk.name,
+      category: sk.category || 'General',
+      proficiency_level: sk.proficiency_level || 'Intermediate',
+      verified: Boolean(sk.verified),
+    }));
+
+    const safeProjects = projectsRes.rows.map((proj) => ({
+      id: proj.id,
+      title: proj.title,
+      description: proj.description || proj.problem_statement || '',
+      tech_stack: parseJsonArray(proj.tech_stack?.length ? proj.tech_stack : proj.technology_stack),
+      github_url: proj.github_url || '',
+      demo_url: proj.demo_url || proj.live_demo_url || '',
+      status: proj.status || 'IN_PROGRESS',
+      created_at: proj.created_at,
+    }));
+
+    return sendSuccess(res, 'Public portfolio fetched successfully.', {
+      id: p.id,
+      full_name: p.full_name || 'Student Candidate',
+      headline: p.headline || '',
+      bio: p.bio || '',
+      avatar_url: p.avatar_url || null,
+      location: p.location || '',
+      college: p.college || '',
+      degree: p.degree || '',
+      branch: p.branch || '',
+      graduation_year: p.graduation_year || null,
+      current_year: p.current_year || '',
+      experience_level: p.experience_level || '',
+      work_preference: p.work_preference || 'Flexible',
+      interested_domains: parseJsonArray(p.interested_domains),
+      preferred_roles: preferredRoles,
+      target_career: targetCareer,
+      career_readiness_score: Number(p.career_readiness_score) || 0,
+      skills: safeSkills,
+      projects: safeProjects,
+    });
   } catch (error) {
     next(error);
   }

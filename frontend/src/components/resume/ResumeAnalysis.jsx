@@ -15,20 +15,23 @@ export default function ResumeAnalysis({ resumeId, updateTrigger }) {
   const [improving, setImproving] = useState(false);
 
   useEffect(() => {
-    if (resumeId) fetchAnalysis();
+    if (!resumeId) return undefined;
+    let active = true;
+    (async () => {
+      setLoading(true);
+      try {
+        const res = await axios.get(`/resume/${resumeId}/analysis`);
+        if (active) setData(res.data.data.analysis);
+      } catch {
+        if (active) toast.error('Failed to load analysis');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [resumeId, updateTrigger]);
-
-  const fetchAnalysis = async () => {
-    setLoading(true);
-    try {
-      const res = await axios.get(`/resume/${resumeId}/analysis`);
-      setData(res.data.data.analysis);
-    } catch (e) {
-      toast.error('Failed to load analysis');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleImprove = async () => {
     if (!improveText) return;
@@ -37,7 +40,7 @@ export default function ResumeAnalysis({ resumeId, updateTrigger }) {
       const res = await axios.post('/resume/improve', { text: improveText });
       setImprovedText(res.data.data.improved);
       toast.success('Text improved!');
-    } catch (e) {
+    } catch {
       toast.error('Failed to improve text');
     } finally {
       setImproving(false);

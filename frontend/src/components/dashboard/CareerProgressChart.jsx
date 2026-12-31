@@ -8,7 +8,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { TrendingUp, Calendar, Info } from 'lucide-react';
+import { TrendingUp, Info } from 'lucide-react';
 
 const TIMEFRAME_DATA = {
   '30D': [
@@ -44,7 +44,12 @@ const TIMEFRAME_DATA = {
 
 export default function CareerProgressChart({ currentScore = 82 }) {
   const [timeframe, setTimeframe] = useState('30D');
-  const data = TIMEFRAME_DATA[timeframe] || TIMEFRAME_DATA['30D'];
+  const baseData = TIMEFRAME_DATA[timeframe] || TIMEFRAME_DATA['30D'];
+  const data = baseData.map((pt, idx) =>
+    idx === baseData.length - 1 && Number.isFinite(Number(currentScore))
+      ? { ...pt, score: Math.round(Number(currentScore)) }
+      : pt
+  );
 
   return (
     <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl space-y-4">

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { query } from '../config/db.js';
 import { logger } from '../utils/logger.js';
+import { isGeminiConfigured, generateGeminiJson } from './geminiService.js';
 import {
   INTERVIEW_TYPES,
   QUESTION_TEMPLATES,
@@ -654,8 +655,8 @@ export async function submitAnswer(userId, interviewId, {
     ? qa.expected_concepts
     : (typeof qa.expected_concepts === 'string' ? JSON.parse(qa.expected_concepts) : []);
 
-  // Evaluate Answer across 7 Dimensions
-  const evaluation = evaluateAnswerDetail({
+  // Evaluate Answer across 7 Dimensions (deterministic baseline)
+  const baselineEvaluation = evaluateAnswerDetail({
     question: qa.question,
     expectedConcepts,
     answerText: answer || '',
@@ -663,6 +664,47 @@ export async function submitAnswer(userId, interviewId, {
     interviewType: interview.interview_type,
     experienceLevel: interview.experience_level,
   });
+
+  // Optional Gemini rubric enrichment with bounded calibration & graceful fallback
+  let evaluation = baselineEvaluation;
+  const trimmedAnswer = (answer || '').trim();
+  if (isGeminiConfigured() && trimmedAnswer.length >= 15) {
+    const geminiEval = await generateGeminiJson({
+      systemPrompt:
+        'You are a senior technical & behavioral interviewer evaluating a candidate response. Return JSON with keys: strengths (array of 1-3 concise bullets), weaknesses (array of 1-2 concise bullets), actionable_feedback (1 concise sentence), score_adjustment (integer between -8 and 8 relative to the baseline rubric score).',
+      userPrompt: JSON.stringify({
+        role_title: interview.role_title,
+        interview_type: interview.interview_type,
+        experience_level: interview.experience_level,
+        question: qa.question,
+        expected_concepts: expectedConcepts,
+        candidate_answer: trimmedAnswer.slice(0, 2500),
+        baseline_score: baselineEvaluation.score,
+      }),
+      maxOutputTokens: 900,
+    });
+
+    if (geminiEval && typeof geminiEval === 'object') {
+      const adjRaw = Number(geminiEval.score_adjustment);
+      const boundedAdj = Number.isFinite(adjRaw) ? Math.max(-8, Math.min(8, Math.round(adjRaw))) : 0;
+      const cleanArr = (arr, fallback) =>
+        Array.isArray(arr) && arr.every((x) => typeof x === 'string') && arr.length > 0
+          ? arr.slice(0, 3)
+          : fallback;
+
+      evaluation = {
+        ...baselineEvaluation,
+        score: Math.max(10, Math.min(100, baselineEvaluation.score + boundedAdj)),
+        strengths: cleanArr(geminiEval.strengths, baselineEvaluation.strengths),
+        weaknesses: cleanArr(geminiEval.weaknesses, baselineEvaluation.weaknesses),
+        actionable_feedback:
+          typeof geminiEval.actionable_feedback === 'string' && geminiEval.actionable_feedback.trim()
+            ? geminiEval.actionable_feedback.trim()
+            : baselineEvaluation.actionable_feedback,
+        evaluation_engine: 'gemini',
+      };
+    }
+  }
 
   // Update QA record
   await query(
@@ -703,6 +745,23 @@ export async function submitAnswer(userId, interviewId, {
       ? nextQ.expected_concepts
       : (typeof nextQ?.expected_concepts === 'string' ? JSON.parse(nextQ?.expected_concepts) : []);
 
+    let adaptiveFollowUp = null;
+    if (isGeminiConfigured() && trimmedAnswer.length >= 15 && nextQ?.question) {
+      const followUpJson = await generateGeminiJson({
+        systemPrompt:
+          'You are conducting a technical mock interview. Write one concise 1-sentence bridge/follow-up probe acknowledging a concrete detail from the candidate previous answer before transitioning to the next topic. Return JSON with key follow_up (string).',
+        userPrompt: JSON.stringify({
+          previous_question: qa.question,
+          previous_answer: trimmedAnswer.slice(0, 1200),
+          next_question: nextQ.question,
+        }),
+        maxOutputTokens: 350,
+      });
+      if (followUpJson && typeof followUpJson.follow_up === 'string' && followUpJson.follow_up.trim()) {
+        adaptiveFollowUp = followUpJson.follow_up.trim();
+      }
+    }
+
     return {
       is_completed: false,
       answered_question_index: qIndex,
@@ -715,6 +774,7 @@ export async function submitAnswer(userId, interviewId, {
         question_type: nextQ?.question_type,
         total_questions: interview.total_questions,
         hints: nextExpected.slice(0, 2),
+        ...(adaptiveFollowUp ? { adaptive_follow_up: adaptiveFollowUp } : {}),
       },
     };
   } else {
@@ -1065,4 +1125,86 @@ export async function deleteInterview(userId, interviewId) {
   }
 
   return { success: true, message: 'Interview session deleted successfully' };
+}
+
+/**
+ * 7. Review Technical Interview Code Snippet via Gemini (with deterministic fallback)
+ */
+export async function reviewInterviewCode(userId, interviewId, { question = '', code = '', language = 'JavaScript' }) {
+  const profile = await getProfileId(userId);
+  const res = await query(
+    `SELECT id, role_title, interview_type FROM mock_interviews WHERE id = $1 AND student_profile_id = $2`,
+    [interviewId, profile.id]
+  );
+  if (!res.rows || res.rows.length === 0) {
+    const error = new Error('Interview session not found');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const trimmedCode = String(code || '').trim();
+  if (trimmedCode.length < 10) {
+    const error = new Error('Please write at least 10 characters of code before requesting a review.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const interview = res.rows[0];
+  let review = null;
+  let engine = 'deterministic';
+
+  if (isGeminiConfigured()) {
+    const aiReview = await generateGeminiJson({
+      systemPrompt:
+        'You are a senior software engineering interviewer reviewing candidate scratchpad code. Return JSON with keys: score (integer 0-100), time_complexity (e.g. "O(n)"), space_complexity (e.g. "O(1)"), summary (2 sentences), strengths (array of 2 short strings), improvements (array of 2-3 concrete engineering tips).',
+      userPrompt: JSON.stringify({
+        role: interview.role_title,
+        language,
+        question: String(question).slice(0, 600),
+        code: trimmedCode.slice(0, 4000),
+      }),
+      maxOutputTokens: 700,
+    });
+
+    if (aiReview && typeof aiReview.summary === 'string' && aiReview.summary.trim()) {
+      review = {
+        score: Math.max(0, Math.min(100, Number(aiReview.score) || 75)),
+        time_complexity: String(aiReview.time_complexity || 'Analyze loop depth'),
+        space_complexity: String(aiReview.space_complexity || 'Analyze auxiliary memory'),
+        summary: aiReview.summary.trim(),
+        strengths: Array.isArray(aiReview.strengths) ? aiReview.strengths.slice(0, 3) : [],
+        improvements: Array.isArray(aiReview.improvements) ? aiReview.improvements.slice(0, 3) : [],
+      };
+      engine = 'gemini';
+    }
+  }
+
+  if (!review) {
+    const lines = trimmedCode.split('\n').filter((l) => l.trim()).length;
+    const hasNestedLoop = /\b(for|while)\b[\s\S]*\b(for|while)\b/i.test(trimmedCode);
+    const hasCommentsOrGuard = /\/\/|#|if\s*\(|return\s/i.test(trimmedCode);
+
+    review = {
+      score: Math.min(92, 68 + (lines >= 6 ? 8 : 3) + (hasCommentsOrGuard ? 8 : 0)),
+      time_complexity: hasNestedLoop ? 'O(n²) — nested iteration detected' : 'O(n) — single-pass / linear structure',
+      space_complexity: /\b(new Map|new Set|dict\(|set\(|malloc|Array\()\b/i.test(trimmedCode)
+        ? 'O(n) auxiliary structure'
+        : 'O(1) – O(n) depending on call stack/input',
+      summary: `Structured ${language} draft (${lines} non-empty lines). Discuss edge-case inputs and time/space trade-offs explicitly as you walk through it.`,
+      strengths: [
+        `Readable ${language} structure suitable for whiteboard walkthrough.`,
+        hasCommentsOrGuard ? 'Includes control-flow guards or inline clarity.' : 'Concise core implementation.',
+      ],
+      improvements: [
+        'Explicitly validate empty, null, or boundary inputs at the start of the function.',
+        hasNestedLoop ? 'Mention whether a hash map / two-pointer index can reduce nested iteration.' : 'Walk through a dry-run test case step-by-step during your answer.',
+      ],
+    };
+  }
+
+  return {
+    ...review,
+    language,
+    engine,
+  };
 }

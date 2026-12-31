@@ -167,6 +167,15 @@ async function runTests() {
     }
   });
 
+  // Test 9: OpenAPI specification endpoint
+  await assertTest('9. GET /api/openapi.json returns OpenAPI 3.0.3 schema', async () => {
+    const res = await makeRequest('GET', '/api/openapi.json');
+    if (res.statusCode !== 200) throw new Error(`Expected 200, got ${res.statusCode}`);
+    if (res.data.openapi !== '3.0.3' || !res.data.paths || !res.data.paths['/health']) {
+      throw new Error(`Unexpected OpenAPI payload: ${JSON.stringify(res.data)}`);
+    }
+  });
+
   console.log('\n====================================================');
   console.log(`Results: ${passed}/${total} Tests Passed (${Math.round((passed / total) * 100)}%)`);
   console.log('====================================================\n');
