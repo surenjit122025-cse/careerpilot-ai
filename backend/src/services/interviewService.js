@@ -25,7 +25,13 @@ export const RUBRIC_DIMENSIONS = [
  * Helper to retrieve student_profile_id from user_id
  */
 export async function getProfileId(userId) {
-  const res = await query('SELECT id, target_career, preferred_roles, experience_level FROM student_profiles WHERE user_id = $1', [userId]);
+  const res = await query(
+    `SELECT sp.id, cr.title AS target_career, sp.preferred_roles, sp.experience_level
+     FROM student_profiles sp
+     LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
+     WHERE sp.user_id = $1`,
+    [userId]
+  );
   if (res.rows.length === 0) {
     const error = new Error('Student profile not found. Please complete onboarding.');
     error.statusCode = 404;

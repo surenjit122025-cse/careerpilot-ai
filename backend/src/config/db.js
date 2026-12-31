@@ -437,7 +437,7 @@ function executeFallbackQuery(text, params) {
     const newProfile = {
       id: crypto.randomUUID(),
       user_id: params[0],
-      full_name: params[1],
+      full_name: params[1] || 'Student Candidate',
       headline: null,
       bio: null,
       avatar_url: null,
@@ -536,10 +536,15 @@ function executeFallbackQuery(text, params) {
     if (!profile) return { rows: [] };
 
     const user = inMemoryUsers.find(u => u.id === profile.user_id);
+    const linkedCareer = profile.target_career_id
+      ? inMemoryCareerRoles.find(r => r.id === profile.target_career_id)
+      : null;
     return {
       rows: [
         {
           ...profile,
+          target_career: profile.target_career || linkedCareer?.title || null,
+          role_title: profile.role_title || linkedCareer?.title || null,
           email: user?.email || '',
           role: user?.role || 'STUDENT',
         },
@@ -1055,7 +1060,10 @@ function executeFallbackQuery(text, params) {
   // 23. Single career role
   if (normalized.includes('from career_roles') && normalized.includes('where')) {
     const identifier = params[0];
-    const role = inMemoryCareerRoles.find(r => r.id === identifier || r.slug === identifier);
+    const norm = String(identifier || '').toLowerCase();
+    const role = inMemoryCareerRoles.find(
+      r => r.id === identifier || r.slug === identifier || (r.title && r.title.toLowerCase() === norm)
+    );
     return { rows: role ? [role] : [] };
   }
 

@@ -37,7 +37,7 @@ export async function resolveTargetCareerRole(profile, requestedRoleId = null) {
   // 1. If explicit role ID or slug was passed in query
   if (requestedRoleId) {
     const roleRes = await query(
-      `SELECT * FROM career_roles WHERE id = $1 OR slug = $1 LIMIT 1`,
+      `SELECT * FROM career_roles WHERE id::text = $1 OR slug = $1 LIMIT 1`,
       [requestedRoleId]
     );
     if (roleRes.rows && roleRes.rows.length > 0) {

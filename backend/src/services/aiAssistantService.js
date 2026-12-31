@@ -18,10 +18,11 @@ import { logger } from '../utils/logger.js';
 export async function getStudentFullCareerContext(userId) {
   // A. Profile & User Info
   const profileRes = await query(
-    `SELECT sp.id, sp.user_id, sp.target_career, sp.target_career_id, sp.education_level, 
-            sp.experience_level, sp.preferred_roles, sp.work_preference, u.full_name, u.email
+    `SELECT sp.id, sp.user_id, cr.title AS target_career, sp.target_career_id, sp.education_level, 
+            sp.experience_level, sp.preferred_roles, sp.work_preference, sp.full_name, u.email
      FROM student_profiles sp
      JOIN users u ON sp.user_id = u.id
+     LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
      WHERE sp.user_id = $1`,
     [userId]
   );
@@ -107,10 +108,12 @@ export async function getStudentFullCareerContext(userId) {
   let skillGaps = [];
   try {
     const gapsRes = await query(
-      `SELECT skill_name, priority, severity, current_proficiency, required_proficiency
-       FROM skill_gaps
-       WHERE student_profile_id = $1
-       ORDER BY CASE priority WHEN 'Critical' THEN 1 WHEN 'High' THEN 2 ELSE 3 END ASC`,
+      `SELECT s.name AS skill_name, sg.importance AS priority, sg.gap_severity AS severity,
+              sg.current_proficiency, sg.required_proficiency
+       FROM skill_gaps sg
+       JOIN skills s ON sg.skill_id = s.id
+       WHERE sg.student_profile_id = $1
+       ORDER BY sg.recommended_priority ASC`,
       [profileId]
     );
     skillGaps = gapsRes.rows;
@@ -123,7 +126,7 @@ export async function getStudentFullCareerContext(userId) {
   let roadmapItems = [];
   try {
     const roadmapRes = await query(
-      `SELECT * FROM roadmaps WHERE student_profile_id = $1 AND is_active = true ORDER BY created_at DESC LIMIT 1`,
+      `SELECT * FROM learning_roadmaps WHERE student_profile_id = $1 AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1`,
       [profileId]
     );
     if (roadmapRes.rows.length > 0) {
@@ -165,7 +168,7 @@ export async function getStudentFullCareerContext(userId) {
   let projects = [];
   try {
     const projectsRes = await query(
-      `SELECT id, title, description, difficulty, career_relevance, status, skills_learned, technology_stack, github_url, live_demo_url
+      `SELECT id, title, problem_statement AS description, difficulty, career_relevance, status, skills_learned, technology_stack, github_url, live_demo_url
        FROM projects
        WHERE student_profile_id = $1
        ORDER BY created_at DESC`,

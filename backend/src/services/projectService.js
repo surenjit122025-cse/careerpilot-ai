@@ -19,7 +19,10 @@ function normalizeToken(str) {
  */
 export async function getProjects(userId) {
   const profileRes = await query(
-    'SELECT id, target_career_id, target_career, preferred_roles FROM student_profiles WHERE user_id = $1',
+    `SELECT sp.id, sp.target_career_id, cr.title AS target_career, sp.preferred_roles
+     FROM student_profiles sp
+     LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
+     WHERE sp.user_id = $1`,
     [userId]
   );
   if (profileRes.rows.length === 0) {
@@ -157,7 +160,7 @@ export async function updateProjectStatus(userId, projectId, { status, github_ur
 export async function recommendProjects(userId, { career_role_id = null, target_career = null, force_refresh = false } = {}) {
   // A. Fetch Student Profile
   const profileRes = await query(
-    `SELECT sp.id, sp.target_career_id, sp.target_career, sp.preferred_roles, sp.experience_level, sp.interested_domains, cr.title as role_title
+    `SELECT sp.id, sp.target_career_id, cr.title AS target_career, sp.preferred_roles, sp.experience_level, sp.interested_domains, cr.title as role_title
      FROM student_profiles sp
      LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
      WHERE sp.user_id = $1`,
@@ -519,7 +522,10 @@ export async function generateCustomProjectBlueprint(userId, { topic, difficulty
   }
 
   const profileRes = await query(
-    'SELECT id, target_career, preferred_roles FROM student_profiles WHERE user_id = $1',
+    `SELECT sp.id, cr.title AS target_career, sp.preferred_roles
+     FROM student_profiles sp
+     LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
+     WHERE sp.user_id = $1`,
     [userId]
   );
   if (profileRes.rows.length === 0) {

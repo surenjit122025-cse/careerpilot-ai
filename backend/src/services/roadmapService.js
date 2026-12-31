@@ -364,9 +364,23 @@ export async function generatePersonalizedRoadmap(userId, requestedRoleId = null
 
   const createdRoadmap = insertRoadmapRes.rows[0];
 
-  // Insert items
+  // Insert items (ensure skill_id is a valid existing skills.id UUID or null)
+  const validSkillIds = new Set();
+  try {
+    const skillsRes = await query('SELECT id FROM skills');
+    (skillsRes.rows || []).forEach((r) => {
+      if (r?.id) validSkillIds.add(String(r.id));
+    });
+  } catch {}
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
   const createdItems = [];
   for (const item of roadmapItems) {
+    const safeSkillId =
+      item.skill_id && uuidRegex.test(String(item.skill_id)) && (validSkillIds.size === 0 || validSkillIds.has(String(item.skill_id)))
+        ? item.skill_id
+        : null;
+
     const itemRes = await query(
       `INSERT INTO roadmap_items (
          id, roadmap_id, skill_id, phase_number, title, skill_name, category,
@@ -377,7 +391,7 @@ export async function generatePersonalizedRoadmap(userId, requestedRoleId = null
       [
         item.id,
         roadmapId,
-        item.skill_id,
+        safeSkillId,
         item.phase_number,
         item.title,
         item.skill_name,

@@ -25,10 +25,11 @@ export const analyticsService = {
   getStudentAnalytics: async (userId, { includeBenchmark = true } = {}) => {
     // 1. Fetch Student Profile
     const profileRes = await query(
-      `SELECT id, user_id, full_name, target_career, preferred_roles, experience_level,
-              career_readiness_score, created_at, updated_at
-       FROM student_profiles
-       WHERE user_id = $1`,
+      `SELECT sp.id, sp.user_id, sp.full_name, sp.target_career_id, sp.preferred_roles, sp.experience_level,
+              sp.career_readiness_score, sp.created_at, sp.updated_at, cr.title AS target_career
+       FROM student_profiles sp
+       LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
+       WHERE sp.user_id = $1`,
       [userId]
     );
 
@@ -36,8 +37,8 @@ export const analyticsService = {
     if (!profile) {
       // Auto-provision basic profile if not onboarded yet
       const createRes = await query(
-        `INSERT INTO student_profiles (user_id, full_name, target_career, career_readiness_score)
-         VALUES ($1, 'Student Candidate', 'Machine Learning Engineer', 35.00) RETURNING *`,
+        `INSERT INTO student_profiles (user_id, full_name, preferred_roles, career_readiness_score)
+         VALUES ($1, 'Student Candidate', '["Machine Learning Engineer"]'::jsonb, 35.00) RETURNING *`,
         [userId]
       );
       profile = createRes.rows[0];
@@ -307,9 +308,9 @@ export const analyticsService = {
   getLearningHours: async (profileId) => {
     // Find active roadmap
     const roadmapRes = await query(
-      `SELECT id, target_career, estimated_hours, created_at
-       FROM roadmaps
-       WHERE student_profile_id = $1 AND is_active = true
+      `SELECT id, target_role_title AS target_career, total_estimated_hours AS estimated_hours, created_at
+       FROM learning_roadmaps
+       WHERE student_profile_id = $1 AND status = 'ACTIVE'
        ORDER BY created_at DESC LIMIT 1`,
       [profileId]
     );

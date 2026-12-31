@@ -103,9 +103,19 @@ export const updateProfile = async (req, res, next) => {
       onboarding_completed: 'onboarding_completed',
       targetCareerId: 'target_career_id',
       target_career_id: 'target_career_id',
-      targetCareer: 'target_career',
-      target_career: 'target_career',
     };
+
+    // If caller sent targetCareer name without targetCareerId, resolve its UUID from career_roles
+    if (!fields.targetCareerId && !fields.target_career_id && (fields.targetCareer || fields.target_career)) {
+      const requestedName = String(fields.targetCareer || fields.target_career).trim();
+      const roleMatch = await query(
+        `SELECT id FROM career_roles WHERE LOWER(title) = LOWER($1) OR LOWER(slug) = LOWER($1) LIMIT 1`,
+        [requestedName]
+      );
+      if (roleMatch.rows?.[0]?.id) {
+        fields.target_career_id = roleMatch.rows[0].id;
+      }
+    }
 
     const updatePairs = [];
     const values = [];
