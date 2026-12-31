@@ -64,7 +64,39 @@ export async function sendEmail({ to, subject, html, text, attachments }) {
     return { id: 'test-captured', sent: true };
   }
 
-  // 1. Primary: Free Gmail / Custom SMTP (can send OTPs to ANY user email without a paid domain)
+  // 1. Primary: Brevo Transactional HTTPS API (works on Render/cloud hosts & sends to ANY user without a paid domain)
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  if (brevoKey) {
+    const senderEmail = process.env.BREVO_SENDER_EMAIL?.trim() || process.env.SMTP_USER?.trim() || 'noreply@careerpilot.ai';
+    const senderName = process.env.BREVO_SENDER_NAME?.trim() || 'CareerPilot AI';
+    try {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'api-key': brevoKey,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: to }],
+          subject,
+          htmlContent: html,
+          textContent: text || subject,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        logger.info('📧 Email sent via Brevo HTTPS API', { id: data.messageId, to, subject });
+        return { id: data.messageId || 'brevo-sent', sent: true };
+      }
+      logger.error('❌ Brevo API rejected email', { status: response.status, error: data, to, subject });
+    } catch (err) {
+      logger.error('❌ Brevo API send failed', { error: err.message, to, subject });
+    }
+  }
+
+  // 2. Gmail / Custom SMTP (can send to ANY user when outbound SMTP ports 465/587 are open)
   const smtp = getSmtpTransporter();
   if (smtp) {
     const smtpUser = process.env.SMTP_USER.trim();
@@ -81,12 +113,11 @@ export async function sendEmail({ to, subject, html, text, attachments }) {
       logger.info('📧 Email sent via Gmail/SMTP', { id: info.messageId, to, subject });
       return { id: info.messageId, sent: true };
     } catch (err) {
-      logger.error('❌ Gmail/SMTP send failed', { error: err.message, to, subject });
-      return { id: null, sent: false, error: err.message };
+      logger.error('❌ Gmail/SMTP send failed (trying Resend fallback if configured)', { error: err.message, to, subject });
     }
   }
 
-  // 2. Fallback: Resend API
+  // 3. Fallback: Resend API (HTTPS)
   const client = getResendClient();
   if (!client) {
     logger.info('[Email Stub] Neither SMTP_USER/SMTP_PASS nor RESEND_API_KEY is set — email not dispatched', {

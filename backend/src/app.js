@@ -18,9 +18,11 @@ app.set('trust proxy', 1);
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
-const configuredOrigins = (process.env.CORS_ORIGIN || '')
-  .split(',')
-  .map((o) => o.trim())
+const configuredOrigins = [
+  ...(process.env.CORS_ORIGIN || '').split(','),
+  process.env.FRONTEND_URL || '',
+]
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 const defaultDevOrigins =
