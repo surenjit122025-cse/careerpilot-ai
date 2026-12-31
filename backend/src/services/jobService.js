@@ -1,6 +1,81 @@
 import crypto from 'crypto';
 import { query } from '../config/db.js';
 import { logger } from '../utils/logger.js';
+import { SEED_JOBS } from '../config/seedJobs.js';
+
+let jobsSeedPromise = null;
+let jobsSeedVerified = false;
+
+export async function ensureJobsSeeded() {
+  if (jobsSeedVerified) return;
+  if (!jobsSeedPromise) {
+    jobsSeedPromise = (async () => {
+      try {
+        const checkRes = await query('SELECT id FROM jobs LIMIT 1');
+        if (checkRes.rows && checkRes.rows.length > 0) {
+          jobsSeedVerified = true;
+          return;
+        }
+
+        for (const job of SEED_JOBS) {
+          await query(
+            `INSERT INTO jobs (
+              id, recruiter_profile_id, company_id, career_role_id,
+              title, career_role_title, company_name, company_logo_url,
+              description, responsibilities, requirements,
+              location, work_mode, experience_level, min_experience_years,
+              salary_min, salary_max, salary_currency, benefits, status
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+            ON CONFLICT (id) DO NOTHING`,
+            [
+              job.id,
+              null,
+              null,
+              null,
+              job.title,
+              job.career_role_title,
+              job.company_name,
+              job.company_logo_url || null,
+              job.description,
+              JSON.stringify(job.responsibilities || []),
+              JSON.stringify(job.requirements || []),
+              job.location,
+              job.work_mode,
+              job.experience_level,
+              job.min_experience_years || 0,
+              job.salary_min || 0,
+              job.salary_max || 0,
+              job.salary_currency || 'INR',
+              JSON.stringify(job.benefits || []),
+              job.status || 'OPEN',
+            ]
+          );
+
+          for (const s of job.skills || []) {
+            await query(
+              `INSERT INTO job_skills (job_id, skill_id, skill_name, importance, required_proficiency)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [
+                job.id,
+                null,
+                s.skill_name,
+                s.importance || 'High',
+                s.required_proficiency || 'Intermediate',
+              ]
+            );
+          }
+        }
+        jobsSeedVerified = true;
+        logger.info('Seeded canonical India tech jobs into database', { count: SEED_JOBS.length });
+      } catch (err) {
+        logger.warn('Auto-seeding jobs skipped or failed', { error: err?.message });
+      } finally {
+        jobsSeedPromise = null;
+      }
+    })();
+  }
+  return jobsSeedPromise;
+}
 
 function normalizeToken(str) {
   return String(str || '')
@@ -77,7 +152,10 @@ async function getStudentContext(studentUserId) {
 
   // 1. Fetch profile
   const profileRes = await query(
-    'SELECT * FROM student_profiles WHERE user_id = $1',
+    `SELECT sp.*, cr.title AS target_career
+     FROM student_profiles sp
+     LEFT JOIN career_roles cr ON sp.target_career_id = cr.id
+     WHERE sp.user_id = $1`,
     [studentUserId]
   );
   if (profileRes.rows.length === 0) {
@@ -98,7 +176,7 @@ async function getStudentContext(studentUserId) {
   let resumeSkills = [];
   try {
     const resumeRes = await query(
-      `SELECT ra.skills, ra.technical_skills 
+      `SELECT ra.skills, ra.raw_parsed_data
        FROM resume_analysis ra 
        JOIN resumes r ON ra.resume_id = r.id 
        WHERE r.student_profile_id = $1 
@@ -107,8 +185,16 @@ async function getStudentContext(studentUserId) {
     );
     if (resumeRes.rows.length > 0) {
       const analysis = resumeRes.rows[0];
-      const parsedTech = Array.isArray(analysis.technical_skills) ? analysis.technical_skills : [];
-      const parsedGen = Array.isArray(analysis.skills) ? analysis.skills : [];
+      const rawParsed =
+        typeof analysis.raw_parsed_data === 'string'
+          ? JSON.parse(analysis.raw_parsed_data)
+          : analysis.raw_parsed_data || {};
+      const parsedTech = Array.isArray(rawParsed?.technical_skills) ? rawParsed.technical_skills : [];
+      const parsedGen = Array.isArray(analysis.skills)
+        ? analysis.skills
+        : typeof analysis.skills === 'string'
+        ? JSON.parse(analysis.skills)
+        : [];
       resumeSkills = [...parsedTech, ...parsedGen];
     }
   } catch (err) {
@@ -345,6 +431,7 @@ export function calculateJobMatch(studentContext, job, jobSkills = []) {
  * Retrieve jobs with full search, filtering, sorting, pagination, and student matching
  */
 export async function getJobs(studentUserId = null, filters = {}, pagination = {}) {
+  await ensureJobsSeeded();
   const page = Math.max(1, parseInt(pagination.page || 1, 10));
   const limit = Math.max(1, Math.min(50, parseInt(pagination.limit || 9, 10)));
   const offset = (page - 1) * limit;
@@ -496,6 +583,7 @@ export async function getJobs(studentUserId = null, filters = {}, pagination = {
  * Retrieve single job by ID with full details and match breakdown
  */
 export async function getJobById(jobId, studentUserId = null) {
+  await ensureJobsSeeded();
   const jobRes = await query('SELECT * FROM jobs WHERE id = $1', [jobId]);
   if (jobRes.rows.length === 0) {
     const error = new Error('Job posting not found');
@@ -551,6 +639,7 @@ export async function computeJobMatchForStudent(studentUserId, jobId) {
  * Retrieve top recommended jobs for student
  */
 export async function getRecommendedJobs(studentUserId, limit = 6) {
+  await ensureJobsSeeded();
   const studentContext = await getStudentContext(studentUserId);
   if (!studentContext) {
     const error = new Error('Student profile not found. Please complete onboarding.');

@@ -130,7 +130,7 @@ const inMemoryContentModeration = [
   {
     id: 'm0000001-0000-0000-0000-000000000001',
     entity_type: 'JOB',
-    entity_id: 'j0000001-0000-0000-0000-000000000001',
+    entity_id: 'd0000001-0000-0000-0000-000000000001',
     reported_by: null,
     reason: 'Suspicious compensation discrepancy',
     description: 'Salary range appears misaligned with role seniority level.',

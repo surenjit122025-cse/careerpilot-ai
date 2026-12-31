@@ -452,7 +452,7 @@ function buildJob(num, spec) {
   const tpl = ROLE_TEMPLATES[spec.roleKey];
   const idNum = String(num).padStart(4, '0');
   return {
-    id: `j0000001-0000-0000-0000-00000000${idNum}`,
+    id: `d0000001-0000-0000-0000-00000000${idNum}`,
     title: spec.title || `${spec.roleKey} — ${spec.company}`,
     career_role_title: tpl.career_role_title,
     company_name: spec.company,
