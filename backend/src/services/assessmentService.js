@@ -26,6 +26,58 @@ const TARGET_SKILLS = [
 ];
 
 const TARGET_QUESTIONS_PER_ASSESSMENT = 25;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isValidUuid = (val) => typeof val === 'string' && UUID_REGEX.test(val);
+
+function findQuestionByAnswer(answerRow) {
+  if (answerRow?.question_id) {
+    const byId = ASSESSMENT_QUESTIONS.find((q) => q.id === answerRow.question_id);
+    if (byId) return byId;
+  }
+  if (answerRow?.question_text) {
+    return ASSESSMENT_QUESTIONS.find((q) => q.question_text === answerRow.question_text) || null;
+  }
+  return null;
+}
+
+function isAnswerForQuestion(answerRow, question) {
+  if (!answerRow || !question) return false;
+  if (answerRow.question_id && answerRow.question_id === question.id) return true;
+  return Boolean(answerRow.question_text && answerRow.question_text === question.question_text);
+}
+
+async function resolveDbSkillId(skillName, candidateId = null) {
+  const skillsRes = await query('SELECT id, name FROM skills');
+  const rows = skillsRes.rows || [];
+
+  if (isValidUuid(candidateId)) {
+    const byId = rows.find((r) => r.id === candidateId);
+    if (byId) return byId.id;
+  }
+
+  const byName = rows.find((r) => (r.name || '').toLowerCase() === String(skillName).toLowerCase());
+  if (byName) return byName.id;
+
+  const seed = SEED_SKILLS.find((s) => (s.name || '').toLowerCase() === String(skillName).toLowerCase());
+  try {
+    const inserted = await query(
+      'INSERT INTO skills (name, category, description) VALUES ($1, $2, $3) RETURNING id',
+      [
+        seed?.name || skillName,
+        seed?.category || 'Core Competency',
+        seed?.description || `Canonical skill competency for ${skillName}`,
+      ]
+    );
+    return inserted.rows?.[0]?.id || null;
+  } catch {
+    const retryRes = await query('SELECT id, name FROM skills');
+    const found = (retryRes.rows || []).find(
+      (r) => (r.name || '').toLowerCase() === String(skillName).toLowerCase()
+    );
+    return found?.id || null;
+  }
+}
 
 const PROFICIENCY_BOOST = {
   Expert: 10,
@@ -183,9 +235,15 @@ export async function startAssessment(userId, { skill_id, skill_name, initial_di
   let resolvedId = skill_id;
 
   if (resolvedId && !resolvedName) {
-    const skillRes = await query('SELECT id, name FROM skills WHERE id = $1', [resolvedId]);
-    if (skillRes.rows.length > 0) {
-      resolvedName = skillRes.rows[0].name;
+    if (isValidUuid(resolvedId)) {
+      const skillRes = await query('SELECT id, name FROM skills WHERE id = $1', [resolvedId]);
+      if (skillRes.rows.length > 0) {
+        resolvedName = skillRes.rows[0].name;
+      }
+    }
+    if (!resolvedName) {
+      const seedById = SEED_SKILLS.find((s) => s.id === resolvedId);
+      resolvedName = seedById ? seedById.name : resolveCanonicalSkill(resolvedId);
     }
   }
 
@@ -194,14 +252,8 @@ export async function startAssessment(userId, { skill_id, skill_name, initial_di
     throw new Error('Skill name or ID must be specified');
   }
 
-  // Find canonical skill in catalog
-  const seed = SEED_SKILLS.find(
-    s => s.name.toLowerCase() === canonicalName.toLowerCase() ||
-         s.name.toLowerCase().includes(canonicalName.toLowerCase())
-  );
-  if (seed && !resolvedId) {
-    resolvedId = seed.id;
-  }
+  // Ensure skill exists in database skills table so FK constraints never fail
+  resolvedId = await resolveDbSkillId(canonicalName, resolvedId);
 
   // Pick candidate questions for this skill
   const skillQuestions = ASSESSMENT_QUESTIONS.filter(
@@ -268,6 +320,9 @@ export async function startAssessment(userId, { skill_id, skill_name, initial_di
  * 3. Submit and evaluate an answer
  */
 export async function submitAnswer(userId, { assessment_id, question_id, user_answer, time_spent_seconds = 0 }) {
+  if (!isValidUuid(assessment_id)) {
+    throw new Error('Assessment session not found');
+  }
   const studentProfile = await ensureStudentProfile(userId);
   const studentProfileId = studentProfile.id;
 
@@ -298,7 +353,7 @@ export async function submitAnswer(userId, { assessment_id, question_id, user_an
     'SELECT * FROM assessment_answers WHERE assessment_id = $1',
     [assessment_id]
   );
-  const duplicate = existingAnswersRes.rows.find(a => a.question_id === question_id);
+  const duplicate = existingAnswersRes.rows.find((a) => isAnswerForQuestion(a, question));
   if (duplicate) {
     return {
       is_correct: Boolean(duplicate.is_correct),
@@ -311,15 +366,16 @@ export async function submitAnswer(userId, { assessment_id, question_id, user_an
 
   const isCorrect = evaluateUserAnswer(question.question_type, user_answer, question.correct_answer);
   const pointsEarned = isCorrect ? (question.points || 10) : 0;
+  const dbQuestionId = isValidUuid(question_id) ? question_id : null;
 
-  // Insert answer record
+  // Insert answer record (static curated question IDs like "sql-016" map to NULL for UUID FK safety)
   await query(
     `INSERT INTO assessment_answers
      (assessment_id, question_id, question_text, question_type, difficulty, user_answer, correct_answer, is_correct, points_earned, time_spent_seconds, explanation)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       assessment_id,
-      question_id,
+      dbQuestionId,
       question.question_text,
       question.question_type,
       question.difficulty,
@@ -344,6 +400,9 @@ export async function submitAnswer(userId, { assessment_id, question_id, user_an
  * 4. Get next adaptive question based on performance trajectory
  */
 export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
+  if (!isValidUuid(assessment_id)) {
+    throw new Error('Assessment session not found');
+  }
   const studentProfile = await ensureStudentProfile(userId);
   const studentProfileId = studentProfile.id;
 
@@ -372,7 +431,6 @@ export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
     };
   }
 
-  const answeredQuestionIds = new Set(answers.map(a => a.question_id));
   const lastAnswer = answers[answers.length - 1];
 
   // ADAPTIVE ENGINE LOGIC:
@@ -390,10 +448,10 @@ export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
     }
   }
 
-  // Find unasked candidate questions for this skill
+  // Find unasked candidate questions for this skill (matches both UUID question_id and unique question_text)
   const skillQuestions = ASSESSMENT_QUESTIONS.filter(
     q => q.skill_name.toLowerCase() === assessment.skill_name.toLowerCase() &&
-         !answeredQuestionIds.has(q.id)
+         !answers.some((a) => isAnswerForQuestion(a, q))
   );
 
   if (skillQuestions.length === 0) {
@@ -455,6 +513,9 @@ export async function getNextAdaptiveQuestion(userId, { assessment_id }) {
  * 5. Complete assessment session, calculate score and award verified proficiency
  */
 export async function completeAssessment(userId, { assessment_id, time_taken_seconds = 0 }) {
+  if (!isValidUuid(assessment_id)) {
+    throw new Error('Assessment session not found');
+  }
   const studentProfile = await ensureStudentProfile(userId);
   const studentProfileId = studentProfile.id;
 
@@ -513,7 +574,7 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
   }
 
   const totalPoints = answers.reduce((sum, a) => {
-    const q = ASSESSMENT_QUESTIONS.find(item => item.id === a.question_id);
+    const q = findQuestionByAnswer(a);
     return sum + (q ? q.points : 10);
   }, 0);
   const earnedPoints = answers.reduce((sum, a) => sum + (a.points_earned || 0), 0);
@@ -560,11 +621,7 @@ export async function completeAssessment(userId, { assessment_id, time_taken_sec
   );
 
   // Synchronize student skill profile with verified proficiency
-  let resolvedSkillId = assessment.skill_id;
-  if (!resolvedSkillId) {
-    const seed = SEED_SKILLS.find(s => s.name.toLowerCase() === assessment.skill_name.toLowerCase());
-    if (seed) resolvedSkillId = seed.id;
-  }
+  const resolvedSkillId = await resolveDbSkillId(assessment.skill_name, assessment.skill_id);
 
   if (resolvedSkillId && passed) {
     await query(
@@ -639,6 +696,9 @@ export async function getAssessmentHistory(userId) {
  * 7. Get full assessment details with question answers
  */
 export async function getAssessmentById(userId, assessmentId) {
+  if (!isValidUuid(assessmentId)) {
+    throw new Error('Assessment not found');
+  }
   const studentProfile = await ensureStudentProfile(userId);
   const studentProfileId = studentProfile.id;
 
@@ -658,8 +718,13 @@ export async function getAssessmentById(userId, assessmentId) {
     [assessmentId]
   );
 
+  const answers = (answersRes.rows || []).map((a) => ({
+    ...a,
+    question_id: a.question_id || findQuestionByAnswer(a)?.id || null,
+  }));
+
   return {
     ...assessment,
-    answers: answersRes.rows,
+    answers,
   };
 }

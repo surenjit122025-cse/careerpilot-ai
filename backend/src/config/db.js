@@ -268,6 +268,39 @@ function scheduleDiskPersist() {
   }
 }
 
+function sanitizePgValue(val) {
+  if (typeof val === 'string') {
+    return val.replace(/\u0000/g, '').replace(/\\u0000/gi, '');
+  }
+  if (Array.isArray(val)) {
+    return val.map(sanitizePgValue);
+  }
+  return val;
+}
+
+function sanitizePgParams(params) {
+  if (!Array.isArray(params)) return params;
+  return params.map(sanitizePgValue);
+}
+
+let pgSchemaCompatChecked = false;
+async function ensurePgCompatibilitySchema(client) {
+  if (pgSchemaCompatChecked) return;
+  pgSchemaCompatChecked = true;
+  try {
+    await client.query(`
+      ALTER TABLE companies
+        ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '',
+        ADD COLUMN IF NOT EXISTS company_size VARCHAR(100) DEFAULT '100-500 employees',
+        ADD COLUMN IF NOT EXISTS location VARCHAR(255) DEFAULT 'Remote';
+      ALTER TABLE skills
+        ADD COLUMN IF NOT EXISTS demand_index INTEGER DEFAULT 80;
+    `);
+  } catch (compatErr) {
+    logger.warn('PostgreSQL compatibility column sync warning', { error: compatErr.message });
+  }
+}
+
 /**
  * Checks connection to PostgreSQL
  */
@@ -275,6 +308,7 @@ export async function testConnection() {
   try {
     const client = await pool.connect();
     const result = await client.query('SELECT NOW() AS current_time, current_database() as db_name');
+    await ensurePgCompatibilitySchema(client);
     client.release();
     isPostgresConnected = true;
     logger.info('Connected to PostgreSQL successfully', {
@@ -303,9 +337,10 @@ export async function testConnection() {
  * or falls back to persistent local / in-memory store when offline.
  */
 export async function query(text, params = []) {
+  const safeParams = sanitizePgParams(params);
   if (isPostgresConnected) {
     try {
-      return await pool.query(text, params);
+      return await pool.query(text, safeParams);
     } catch (err) {
       logger.error('PostgreSQL query execution error', { query: text, error: err.message });
       throw err;
@@ -314,7 +349,7 @@ export async function query(text, params = []) {
 
   ensureFallbackStoreLoaded();
   const prevProfileCount = inMemoryStudentProfiles.length;
-  const result = executeFallbackQuery(text, params);
+  const result = executeFallbackQuery(text, safeParams);
   const norm = text.toLowerCase().trimStart();
   if (
     norm.startsWith('insert') ||
@@ -994,15 +1029,21 @@ function executeFallbackQuery(text, params) {
 
   // Insert Career Role
   if (normalized.startsWith('insert into career_roles')) {
+    const hasExplicitSlug = normalized.includes('slug');
+    const title = params[0];
+    const slug = hasExplicitSlug ? params[1] : params[0].toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const offset = hasExplicitSlug ? 1 : 0;
     const newRole = {
       id: crypto.randomUUID(),
-      title: params[0],
-      slug: params[0].toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      domain: params[1] || 'Engineering',
-      description: params[2] || '',
-      min_salary: params[3] || 90000,
-      max_salary: params[4] || 160000,
-      market_demand_index: params[5] || 85,
+      title,
+      slug,
+      domain: params[1 + offset] || 'Engineering',
+      description: params[2 + offset] || '',
+      salary_min: params[3 + offset] ?? 90000,
+      salary_max: params[4 + offset] ?? 160000,
+      min_salary: params[3 + offset] ?? 90000,
+      max_salary: params[4 + offset] ?? 160000,
+      market_demand_index: params[5 + offset] ?? 0.85,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1015,12 +1056,18 @@ function executeFallbackQuery(text, params) {
     const id = params[params.length - 1];
     const role = inMemoryCareerRoles.find(r => r.id === id || r.slug === id);
     if (role) {
-      if (params[0] !== undefined) role.title = params[0];
-      if (params[1] !== undefined) role.domain = params[1];
-      if (params[2] !== undefined) role.description = params[2];
-      if (params[3] !== undefined) role.min_salary = params[3];
-      if (params[4] !== undefined) role.max_salary = params[4];
-      if (params[5] !== undefined) role.market_demand_index = params[5];
+      if (params[0] !== undefined && params[0] !== null) role.title = params[0];
+      if (params[1] !== undefined && params[1] !== null) role.domain = params[1];
+      if (params[2] !== undefined && params[2] !== null) role.description = params[2];
+      if (params[3] !== undefined && params[3] !== null) {
+        role.salary_min = params[3];
+        role.min_salary = params[3];
+      }
+      if (params[4] !== undefined && params[4] !== null) {
+        role.salary_max = params[4];
+        role.max_salary = params[4];
+      }
+      if (params[5] !== undefined && params[5] !== null) role.market_demand_index = params[5];
       role.updated_at = new Date().toISOString();
       return { rows: [{ ...role }], rowCount: 1 };
     }

@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS companies (
     industry VARCHAR(150),
     website VARCHAR(255),
     logo_url VARCHAR(512),
+    description TEXT,
+    company_size VARCHAR(100),
+    location VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -75,6 +78,7 @@ CREATE TABLE IF NOT EXISTS skills (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     name VARCHAR(100) NOT NULL UNIQUE,
     category VARCHAR(100) NOT NULL,
+    demand_index INTEGER DEFAULT 80,
     description TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP

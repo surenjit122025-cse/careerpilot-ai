@@ -612,28 +612,53 @@ export const adminService = {
     };
   },
 
-  createCareerRole: async ({ title, domain = 'Engineering', description = '', min_salary = 95000, max_salary = 165000, market_demand_index = 85 }) => {
+  createCareerRole: async ({ title, domain = 'Engineering', description = '', min_salary, max_salary, salary_min, salary_max, market_demand_index = 85 }) => {
     if (!title || !title.trim()) {
       const err = new Error('Career role title is required');
       err.statusCode = 400;
       throw err;
     }
 
+    const cleanTitle = title.trim();
+    const slug = cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `role-${Date.now()}`;
+    const effMinSalary = salary_min ?? min_salary ?? 95000;
+    const effMaxSalary = salary_max ?? max_salary ?? 165000;
+    const rawDemand = Number(market_demand_index ?? 85);
+    const dbDemand = rawDemand > 1 ? Number((rawDemand / 100).toFixed(2)) : Math.max(0, Math.min(1, rawDemand));
+
     const res = await query(
-      `INSERT INTO career_roles (title, domain, description, min_salary, max_salary, market_demand_index)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [title.trim(), domain, description, min_salary, max_salary, market_demand_index]
+      `INSERT INTO career_roles (title, slug, domain, description, salary_min, salary_max, market_demand_index)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [cleanTitle, slug, domain, description, effMinSalary, effMaxSalary, dbDemand]
     );
-    return res.rows[0];
+    const row = res.rows[0];
+    return {
+      ...row,
+      min_salary: row.salary_min ?? effMinSalary,
+      max_salary: row.salary_max ?? effMaxSalary,
+    };
   },
 
   updateCareerRole: async (roleId, data) => {
-    const { title, domain, description, min_salary, max_salary, market_demand_index } = data;
+    const { title, domain, description, min_salary, max_salary, salary_min, salary_max, market_demand_index } = data;
+    const effMinSalary = salary_min ?? min_salary;
+    const effMaxSalary = salary_max ?? max_salary;
+    let dbDemand = market_demand_index;
+    if (dbDemand !== undefined && dbDemand !== null) {
+      const n = Number(dbDemand);
+      dbDemand = n > 1 ? Number((n / 100).toFixed(2)) : Math.max(0, Math.min(1, n));
+    }
+
     const res = await query(
       `UPDATE career_roles
-       SET title = $1, domain = $2, description = $3, min_salary = $4, max_salary = $5, market_demand_index = $6
+       SET title = COALESCE($1, title),
+           domain = COALESCE($2, domain),
+           description = COALESCE($3, description),
+           salary_min = COALESCE($4, salary_min),
+           salary_max = COALESCE($5, salary_max),
+           market_demand_index = COALESCE($6, market_demand_index)
        WHERE id = $7 RETURNING *`,
-      [title, domain, description, min_salary, max_salary, market_demand_index, roleId]
+      [title ?? null, domain ?? null, description ?? null, effMinSalary ?? null, effMaxSalary ?? null, dbDemand ?? null, roleId]
     );
 
     if (res.rows.length === 0) {
@@ -641,7 +666,12 @@ export const adminService = {
       err.statusCode = 404;
       throw err;
     }
-    return res.rows[0];
+    const row = res.rows[0];
+    return {
+      ...row,
+      min_salary: row.salary_min,
+      max_salary: row.salary_max,
+    };
   },
 
   deleteCareerRole: async (roleId) => {

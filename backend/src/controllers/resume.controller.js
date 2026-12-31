@@ -170,6 +170,15 @@ function calculateFallbackImprovement(text) {
   };
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const formatResumeRecord = (row) => {
+  if (!row) return row;
+  return {
+    ...row,
+    status: String(row.status || 'parsed').toUpperCase(),
+  };
+};
+
 /**
  * POST /api/resume/upload
  */
@@ -209,11 +218,11 @@ export const uploadResumeFile = async (req, res, next) => {
         req.file.mimetype,
         req.file.size,
         rawText,
-        'PARSED',
+        'parsed',
       ]
     );
 
-    const resume = resumeRes.rows[0];
+    const resume = formatResumeRecord(resumeRes.rows[0]);
 
     const analysisRes = await query(
       `INSERT INTO resume_analysis (
@@ -274,7 +283,11 @@ export const getResumes = async (req, res, next) => {
       [studentProfileId]
     );
 
-    return sendSuccess(res, 'Resumes retrieved successfully.', resumesRes.rows || []);
+    return sendSuccess(
+      res,
+      'Resumes retrieved successfully.',
+      (resumesRes.rows || []).map(formatResumeRecord)
+    );
   } catch (error) {
     next(error);
   }
@@ -286,6 +299,9 @@ export const getResumes = async (req, res, next) => {
 export const getResumeById = async (req, res, next) => {
   try {
     const { id } = req.params;
+    if (!UUID_REGEX.test(id)) {
+      return sendError(res, 'Resume not found or access denied.', 'NOT_FOUND', 404);
+    }
     const studentProfileId = await getStudentProfileId(req.user.id);
 
     const resumeRes = await query(
@@ -301,7 +317,7 @@ export const getResumeById = async (req, res, next) => {
       return sendError(res, 'Resume not found or access denied.', 'NOT_FOUND', 404);
     }
 
-    return sendSuccess(res, 'Resume retrieved successfully.', resumeRes.rows[0]);
+    return sendSuccess(res, 'Resume retrieved successfully.', formatResumeRecord(resumeRes.rows[0]));
   } catch (error) {
     next(error);
   }
@@ -313,6 +329,9 @@ export const getResumeById = async (req, res, next) => {
 export const deleteResume = async (req, res, next) => {
   try {
     const { id } = req.params;
+    if (!UUID_REGEX.test(id)) {
+      return sendError(res, 'Resume not found or access denied.', 'NOT_FOUND', 404);
+    }
     const studentProfileId = await getStudentProfileId(req.user.id);
 
     const resumeRes = await query(
@@ -353,6 +372,9 @@ export const parseResume = async (req, res, next) => {
     const resumeId = req.body.id || req.body.resumeId;
     if (!resumeId) {
       return sendError(res, 'Resume ID is required.', 'BAD_REQUEST', 400);
+    }
+    if (!UUID_REGEX.test(resumeId)) {
+      return sendError(res, 'Resume not found or access denied.', 'NOT_FOUND', 404);
     }
 
     const studentProfileId = await getStudentProfileId(req.user.id);
@@ -400,10 +422,10 @@ export const parseResume = async (req, res, next) => {
       ]
     );
 
-    await query("UPDATE resumes SET status = 'PARSED', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [resumeId]);
+    await query("UPDATE resumes SET status = 'parsed', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [resumeId]);
 
     return sendSuccess(res, 'Resume re-parsed successfully.', {
-      resume: { ...resume, status: 'PARSED' },
+      resume: formatResumeRecord({ ...resume, status: 'parsed' }),
       analysis: analysisRes.rows[0] || null,
     });
   } catch (error) {
@@ -420,6 +442,9 @@ export const analyzeResume = async (req, res, next) => {
     const resumeId = req.params.id || req.body.id || req.body.resumeId;
     if (!resumeId) {
       return sendError(res, 'Resume ID is required for AI analysis.', 'BAD_REQUEST', 400);
+    }
+    if (!UUID_REGEX.test(resumeId)) {
+      return sendError(res, 'Resume not found or access denied.', 'NOT_FOUND', 404);
     }
 
     const studentProfileId = await getStudentProfileId(req.user.id);

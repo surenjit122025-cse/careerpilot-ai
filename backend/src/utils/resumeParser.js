@@ -6,6 +6,32 @@ import { SEED_SKILLS } from '../config/seedData.js';
 /**
  * Extracts raw textual content from PDF, DOCX, or text files.
  */
+/**
+ * Strip null bytes and non-printable control characters that break PostgreSQL UTF-8 encoding.
+ */
+export const sanitizeExtractedText = (value) => {
+  if (!value || typeof value !== 'string') return '';
+  return value
+    .replace(/\u0000/g, '')
+    .replace(/[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+};
+
+const extractReadableFallbackText = (buffer) => {
+  const raw = buffer.toString('utf-8').replace(/\u0000/g, '');
+  // If raw PDF binary structure is detected, keep only readable text lines rather than binary streams
+  if (raw.startsWith('%PDF-')) {
+    const runs = raw.match(/[A-Za-z0-9@.,:;()/+&' -]{4,}/g) || [];
+    return sanitizeExtractedText(
+      runs
+        .filter((r) => !/^(endobj|endstream|stream|xref|trailer|startxref|obj|FlateDecode|Type|Font|Filter)$/i.test(r.trim()))
+        .join('\n')
+    );
+  }
+  return sanitizeExtractedText(raw);
+};
+
 export const extractTextFromFile = async (filePath, mimeType) => {
   try {
     let text = '';
@@ -14,13 +40,12 @@ export const extractTextFromFile = async (filePath, mimeType) => {
       const dataBuffer = fs.readFileSync(filePath);
       try {
         const { PDFParse } = await import('pdf-parse');
-        const parser = new PDFParse(dataBuffer);
+        const parser = new PDFParse({ data: dataBuffer });
         const result = await parser.getText();
         if (typeof parser.destroy === 'function') await parser.destroy();
         text = result?.text || (typeof result === 'string' ? result : '');
       } catch (pdfErr) {
-        // Fallback for PDF text reading if stream requires binary text extract
-        text = dataBuffer.toString('utf-8');
+        text = extractReadableFallbackText(dataBuffer);
       }
     } else if (
       mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
@@ -32,7 +57,7 @@ export const extractTextFromFile = async (filePath, mimeType) => {
       text = fs.readFileSync(filePath, 'utf-8');
     }
 
-    return text.trim();
+    return sanitizeExtractedText(text);
   } catch (error) {
     throw new Error(`Failed to extract text from file: ${error.message}`);
   }
@@ -58,7 +83,7 @@ export const parseResumeText = (rawText) => {
     };
   }
 
-  const text = rawText.replace(/\r\n/g, '\n');
+  const text = rawText.replace(/\u0000/g, '').replace(/\r\n/g, '\n');
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
 
   const parsed = {

@@ -528,7 +528,7 @@ export default function Resume() {
 
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                          r.status === 'PARSED'
+                          String(r.status || '').toUpperCase() === 'PARSED'
                             ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
                         }`}
